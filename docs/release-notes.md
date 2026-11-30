@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased
+
+### Fixed
+
+- A turn whose thinking was cut at the budget keeps the cut thought on its turn record (`turns.thinking`), so a runaway can be read afterwards (AD-29). It was stored empty: 22 of 385 turns in a full Polyglot run, 21% of the model time.
+
 ## v0.3.13 (2026-11-27)
 
 ### Security
