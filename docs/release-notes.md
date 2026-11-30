@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- A turn whose thinking was cut at the budget keeps the cut thought on its turn record (`turns.thinking`), so a runaway can be read afterwards (AD-29). It was stored empty: 22 of 385 turns in a full Polyglot run, 21% of the model time.
 - The auto-test keeps re-running the whole test suite after the model runs a single test, and one green test no longer asks for `done` (AD-60). `qwen3.5:9b` picked one test out of rest-api's 9; every later edit was checked against that one test only.
 - A test run that fails fewer tests than any before it no longer counts toward a restart (AD-59). With the auto-test, "the same tests failed 3 times" meant two rewrites, and `qwen3.5:9b` was reset while it was closing in: 9 of 18 restarts in a full Polyglot run (book-store 19 -> 15 failing, poker 37 -> 27, zipper 14 -> 4). A timeout or an import error before the first full run of the suite no longer counts against it either.
 
