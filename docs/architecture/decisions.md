@@ -127,6 +127,8 @@ Each entry has the same shape: the **decision**, the **why**, and what it **cost
 
 **AD-58. `echo done` alone is `done`.** A command that is only `echo done` (quotes, a final `.` or `!`, any case, an optional `bash ` prefix) is normalized to a bare `done`: the session completes with `Done.` after its gates, like any bare `done` (Rule 3). Anything more (`echo done > f`, `echo done; ls`, `echo "not done"`) runs as typed and stays an AD-50 bare echo. *Why:* `qwen3.5:9b` checked its one-function file, then typed `echo "done"` 5 times through every AD-50 nudge and a restart, and the session ran out of steps as `WAITING_INPUT`; it showed up in 5 of about 100 battery sessions. *Cost:* the result is `Done.`, not a summary. *Status: decided (2026-11-27).*
 
+**AD-60. The auto-test re-runs the whole suite, not the last test picked out.** The auto-test (AD-24) re-runs the broadest recognised test command of the session (the one whose run reported the most tests), not a narrower one the model ran later; a green run of fewer tests than that, by another command, neither prompts `done` nor counts as the implicit gate. *Why:* `qwen3.5:9b` ran one test of rest-api's 9 (and of paasio's 25) after the suite; the auto-test then re-ran only that one after every edit, so regressions in the other tests were invisible, and a green single test asked it to call `done`. *Cost:* a model that wants a fast loop on one test still pays for the whole suite after each edit (Polyglot suites run in under 4 s). *Status: decided (2026-11-30).*
+
 **AD-39. The model never gets git.** `tether run --worktree` creates the branch and commits the result; only harness code runs git.
 
 ### H. Multi-agent and interfaces

@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased
+
+### Fixed
+
+- The auto-test keeps re-running the whole test suite after the model runs a single test, and one green test no longer asks for `done` (AD-60). `qwen3.5:9b` picked one test out of rest-api's 9; every later edit was checked against that one test only.
+
 ## v0.3.13 (2026-11-27)
 
 ### Security
