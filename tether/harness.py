@@ -102,6 +102,9 @@ def _gate_timeout(sandbox: SandboxPolicy) -> float:
     return max(sandbox.timeout_seconds, 300.0)
 
 
+NO_COUNT = 1 << 30  # AD-59: the failing count of a red test run that reported none
+
+
 def detect_cycle(history: list[tuple[str, str | None]], window: int = 8) -> list[str] | None:
     """Repeated n-gram at the tail of the last `window` actions, else None.
 
@@ -1472,6 +1475,7 @@ class Harness:
         # AD-59: fewest failing tests since the session start or the last restart or restore; a
         # red run that beats it is progress, not a strike toward a restart
         attempt_low: int | None = None
+        attempt_size = 0  # tests in the largest run the low count was taken over
         # AD-21: a red check run counts only once the model has changed a non-test file since
         # the session started or the last restart (a run on the untouched starting files does not)
         attempted = False
@@ -1558,7 +1562,7 @@ class Harness:
             wrap-up did not end): restart from a described state, and once restarts are used
             up hand the task back to the caller (WAITING_INPUT) instead of burning steps."""
             nonlocal restarts, last_action_sig, read_file, read_run, loop_run, stalls, attempted
-            nonlocal attempt_low
+            nonlocal attempt_low, attempt_size
             handback = restarts if restarts >= MAX_RESTARTS else 0
             tried = describe_attempts(
                 list(modified_files(sandbox.workspace_root, rec.created_at)),
@@ -1602,7 +1606,7 @@ class Harness:
             )
             restarts += 1
             attempted = False
-            attempt_low = None
+            attempt_low, attempt_size = None, 0
             fail_runs.clear()
             stale.clear()
             read_counts.clear()
@@ -2221,7 +2225,12 @@ class Harness:
                         out += await runtime_trace(sandbox, smallest)
                     last_run = outcome
                     edited_since_run = False
-                    if attempted and n_failed:
+                    if attempted and n_failed and outcome[0] >= attempt_size:
+                        # AD-59: only runs of the whole suite compare; a run of more tests than
+                        # before (an import error ran 1) makes the earlier low count no measure
+                        if outcome[0] > attempt_size and attempt_low is not None:
+                            attempt_low = NO_COUNT
+                        attempt_size = outcome[0]
                         progressed = attempt_low is not None and n_failed < attempt_low
                         attempt_low = min(n_failed, attempt_low or n_failed)
                     if outcome[0] > 2 * n_failed and (best is None or n_failed < best[0]):
@@ -2289,6 +2298,10 @@ class Harness:
                 red = bool(
                     is_test_cmd(tcmd) and _TESTS_RED.search(tout) and not tests_green(tcmd, tout)
                 )
+                if red and attempted and not run_outcome(tout) and attempt_low is None:
+                    # AD-59: a run that reports no count (a timeout, a crash on import) is the
+                    # worst result, so the first run that counts its failures after it is progress
+                    attempt_low = NO_COUNT
                 if red and progressed:
                     # AD-59: fewer tests fail than ever before in this attempt: not stuck, so the
                     # count toward a restart starts over (book-store went 19 -> 15 -> restart)
@@ -2307,7 +2320,7 @@ class Harness:
                     # ~100 s re-reading the tests; go back to the best version in place instead
                     fail_runs.clear()
                     stale.clear()
-                    attempt_low = None
+                    attempt_low, attempt_size = None, 0
                     if reset_originals(best[2]):
                         out += (
                             f"\n[RESTORED] Your last {RESTART_AFTER_FAILS} changes did not beat "

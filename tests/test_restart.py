@@ -412,3 +412,24 @@ async def test_runs_that_stop_improving_still_restart(tmp_path: Path) -> None:
     session = await coro
     restarts = [t for t in harness.store.get_turns(session.id) if t.event_type == "restart"]
     assert len(restarts) == 1 and restarts[0].step == 6
+
+
+async def test_the_first_run_that_counts_after_a_broken_suite_is_progress(tmp_path: Path) -> None:
+    """AD-59: an import error runs 1 test (and a timeout reports none); the first run of the
+    whole suite after it, 13 of 14 failing, is progress, not the third strike."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.py").write_text(_module(set()), encoding="utf-8")
+    (ws / "test_t.py").write_text(_FOURTEEN, encoding="utf-8")
+    run = ("bash -c 'python3 -m unittest test_t 2>&1'", None)
+    cmds = [
+        ("edit write a.py", "raise RuntimeError('broken')\n"),
+        run,  # Ran 1 test, 1 error: strike 1
+        ("edit write a.py", "raise RuntimeError('still broken')\n"),  # strike 2
+        ("edit write a.py", _module({0})),  # 13 of 14 fail: the suite runs again
+        ("done", "ok"),
+    ]
+    harness, coro = _run_scripted(tmp_path, ws, cmds)
+    session = await coro
+    events = [t.event_type for t in harness.store.get_turns(session.id)]
+    assert "restart" not in events
