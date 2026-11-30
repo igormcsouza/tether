@@ -94,3 +94,31 @@ async def test_a_quoted_unittest_probe_does_not_replace_the_test_command(tmp_pat
     after_edit = _seen(provider, 3)
     assert f"[auto-test] `{TEST}`" in after_edit and "AssertionError: 100 != 3" in after_edit
     assert f"[auto-test] `{PROBE}`" not in after_edit
+
+
+async def test_the_auto_test_keeps_the_broadest_suite_and_one_test_green_is_not_done(
+    tmp_path: Path,
+) -> None:
+    """AD-60: rest-api ran one test after the suite, the auto-test then re-ran only that one, and a
+    green single test asked for `done` with 8 of 9 tests unrun."""
+    suite = SUITE + "    def test_g(self):\n        from m import g\n"
+    suite += "        self.assertEqual(g(), 1)\n"
+    one = "python3 -m unittest -q m_checks.T.test_f"
+    write = "cat > m.py << 'EOF'\ndef f():\n    return 3\n\n\ndef g():\n    return 0\nEOF"
+    (tmp_path / "m_checks.py").write_text(suite)
+    (tmp_path / "m.py").write_text("def f():\n    return 0\n\n\ndef g():\n    return 0\n")
+    provider = FakeScriptedProvider(
+        [ModelResponse(content="", action=ActionCall(cmd=c)) for c in [TEST, one, write, one, "ls"]]
+    )
+    h = Harness(
+        db_path=tmp_path / "t.db",
+        tools=["bash"],
+        provider=provider,
+        max_steps=5,
+        sandbox=SandboxPolicy(workspace_root=tmp_path, use_kernel_sandbox=False),
+    )
+    await h.run("goal")
+    after_write = _seen(provider, 3)
+    assert f"[auto-test] `{TEST}`" in after_write and "test_g" in after_write
+    assert f"[auto-test] `{one}`" not in after_write
+    assert "Tests pass after your last change" not in _seen(provider, 4)

@@ -1452,6 +1452,7 @@ class Harness:
         edited_since_run = False  # a change since the last test run
         traced: set[frozenset[str]] = set()  # failing sets already shown with a runtime trace
         last_test: str | None = None  # last test command, re-run by the harness after each edit
+        test_size = 0  # most tests one run of a test command reported (AD-60)
         wrapped_up = False  # one last "finish now" turn before a stall ends the session
         # AD-56: the turn after a wrap-up that follows a change is answer-only. qwen3.5:9b, its
         # file written, thought "the task is complete" and still repeated its read (0-2 of 6
@@ -2184,7 +2185,12 @@ class Harness:
                     out += restored_note(lost)
                 tcmd, tout = cmd, dispatch.output  # the test run this step, if any
                 if is_test_cmd(cmd) and is_quiet(cmd):
-                    last_test = cmd.strip()
+                    # AD-60: a run of fewer tests (one test picked out) is the model's probe, not
+                    # the suite: the auto-test keeps re-running the broadest command
+                    ran = run_outcome(dispatch.output)
+                    if last_test is None or ran is None or ran[0] >= test_size:
+                        last_test = cmd.strip()
+                    test_size = max(test_size, ran[0] if ran else 0)
                 elif (
                     last_test
                     and any(not _is_test_file(rel) for rel in (*delta.created, *delta.modified))
@@ -2234,7 +2240,11 @@ class Harness:
                         out += unchanged_note(kept, root)
                 if echo_only:
                     out += ECHO_NUDGE
-                if changed and not dispatch.is_error and tests_green(tcmd, tout):
+                ran_now = run_outcome(tout) if is_test_cmd(tcmd) else None
+                # AD-60: a green run of fewer tests than the suite (not the suite's own command
+                # run again) is not the task done
+                narrow = bool(ran_now and ran_now[0] < test_size and tcmd.strip() != last_test)
+                if changed and not dispatch.is_error and tests_green(tcmd, tout) and not narrow:
                     # only a run the model asked for is its own gate: an auto-test after a
                     # later change must not re-arm the harness's "finished" verdict
                     if tcmd == cmd:
