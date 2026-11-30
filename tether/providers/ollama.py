@@ -317,6 +317,7 @@ class OllamaProvider:
                 action=second.action,
                 prompt_tokens=prompt,
                 completion_tokens=first.completion_tokens + second.completion_tokens,
+                thinking=first.thinking,  # the cut thought, kept for the turn record
             )
         if empty:
             # no text and no tool call: the identical payload once more, never after a budget cut

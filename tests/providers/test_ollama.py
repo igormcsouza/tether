@@ -421,6 +421,8 @@ async def test_a_runaway_thought_is_cut_at_the_budget_and_asked_again() -> None:
     # the cut call counts its thinking chunks; Ollama sent no prompt count, so the prompt twice
     assert resp.completion_tokens == THINK_BUDGET + 30
     assert resp.prompt_tokens == 2 * 900
+    # the cut thought stays on the turn record, so a runaway can be read afterwards
+    assert resp.thinking.startswith(_think()["message"]["thinking"] * 3)
 
 
 async def test_long_thinking_then_a_long_reply_is_not_cut() -> None:
