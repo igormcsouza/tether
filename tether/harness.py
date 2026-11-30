@@ -1469,6 +1469,9 @@ class Harness:
         tracker.scan()
         # the run that failed fewest tests while passing most, and those files as they were then
         best: tuple[int, frozenset[str], dict[str, bytes]] | None = None
+        # AD-59: fewest failing tests since the session start or the last restart or restore; a
+        # red run that beats it is progress, not a strike toward a restart
+        attempt_low: int | None = None
         # AD-21: a red check run counts only once the model has changed a non-test file since
         # the session started or the last restart (a run on the untouched starting files does not)
         attempted = False
@@ -1555,6 +1558,7 @@ class Harness:
             wrap-up did not end): restart from a described state, and once restarts are used
             up hand the task back to the caller (WAITING_INPUT) instead of burning steps."""
             nonlocal restarts, last_action_sig, read_file, read_run, loop_run, stalls, attempted
+            nonlocal attempt_low
             handback = restarts if restarts >= MAX_RESTARTS else 0
             tried = describe_attempts(
                 list(modified_files(sandbox.workspace_root, rec.created_at)),
@@ -1598,6 +1602,7 @@ class Harness:
             )
             restarts += 1
             attempted = False
+            attempt_low = None
             fail_runs.clear()
             stale.clear()
             read_counts.clear()
@@ -2183,6 +2188,7 @@ class Harness:
                     tracker.refresh(lost)
                     out += restored_note(lost)
                 tcmd, tout = cmd, dispatch.output  # the test run this step, if any
+                progressed = False  # this step's test run failed fewer tests than any before
                 if is_test_cmd(cmd) and is_quiet(cmd):
                     last_test = cmd.strip()
                 elif (
@@ -2215,6 +2221,9 @@ class Harness:
                         out += await runtime_trace(sandbox, smallest)
                     last_run = outcome
                     edited_since_run = False
+                    if attempted and n_failed:
+                        progressed = attempt_low is not None and n_failed < attempt_low
+                        attempt_low = min(n_failed, attempt_low or n_failed)
                     if outcome[0] > 2 * n_failed and (best is None or n_failed < best[0]):
                         root = Path(sandbox.workspace_root)
                         files = {
@@ -2280,6 +2289,11 @@ class Harness:
                 red = bool(
                     is_test_cmd(tcmd) and _TESTS_RED.search(tout) and not tests_green(tcmd, tout)
                 )
+                if red and progressed:
+                    # AD-59: fewer tests fail than ever before in this attempt: not stuck, so the
+                    # count toward a restart starts over (book-store went 19 -> 15 -> restart)
+                    fail_runs[check] = 0
+                    stale.discard(check)
                 if red and attempted and (check not in fail_runs or check in stale):
                     fail_runs[check] = fail_runs.get(check, 0) + 1
                     stale.discard(check)
@@ -2293,6 +2307,7 @@ class Harness:
                     # ~100 s re-reading the tests; go back to the best version in place instead
                     fail_runs.clear()
                     stale.clear()
+                    attempt_low = None
                     if reset_originals(best[2]):
                         out += (
                             f"\n[RESTORED] Your last {RESTART_AFTER_FAILS} changes did not beat "

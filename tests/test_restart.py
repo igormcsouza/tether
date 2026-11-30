@@ -353,9 +353,11 @@ async def test_a_best_version_recorded_before_any_edit_resets_to_the_start(tmp_p
     run = ("bash -c 'python3 -m unittest test_t 2>&1'", None)
     cmds = [
         run,
-        ("edit write a.py", _module(set())),
         ("edit write a.py", _module({0})),
-        ("edit write a.py", _module({1})),  # new content each time: a revisit is a quiet step
+        ("edit write a.py", _module(set())),
+        # new content each time (a revisit is a quiet step), never fewer failing than the
+        # first (AD-59: that would be progress)
+        ("edit write a.py", _module({1})),
         ("done", "ok"),
     ]
     harness, coro = _run_scripted(tmp_path, ws, cmds)
@@ -364,3 +366,49 @@ async def test_a_best_version_recorded_before_any_edit_resets_to_the_start(tmp_p
     body = next(t for t in harness.store.get_turns(session.id) if t.event_type == "restart").content
     assert body.startswith("[RESTART at step 4 from your best version.")
     assert "(it failed 4 tests)" in body
+
+
+async def test_red_runs_that_keep_failing_fewer_tests_do_not_restart(tmp_path: Path) -> None:
+    """AD-59: book-store went 19 -> 19 -> 15 failing and was reset to the stub; progress is not
+    being stuck, so a run that fails fewer tests than any before it starts the count over."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.py").write_text(_module(set()), encoding="utf-8")
+    (ws / "test_t.py").write_text(_FOURTEEN, encoding="utf-8")
+    run = ("bash -c 'python3 -m unittest test_t 2>&1'", None)
+    cmds = [
+        ("edit write a.py", _module({0})),  # 13 fail
+        run,
+        ("edit write a.py", _module({0, 1})),  # 12 fail: progress
+        ("edit write a.py", _module({0, 1, 2})),  # 11 fail: progress
+        ("edit write a.py", _module({0, 1, 2, 3})),  # 10 fail: progress
+        ("edit write a.py", _module({0, 1, 2, 3, 4})),  # 9 fail: progress
+        ("done", "ok"),
+    ]
+    harness, coro = _run_scripted(tmp_path, ws, cmds)
+    session = await coro
+    events = [t.event_type for t in harness.store.get_turns(session.id)]
+    assert "restart" not in events
+    assert (ws / "a.py").read_text(encoding="utf-8") == _module({0, 1, 2, 3, 4})
+
+
+async def test_runs_that_stop_improving_still_restart(tmp_path: Path) -> None:
+    """AD-59: after progress, three red runs that do not beat the fewest failing still restart."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.py").write_text(_module(set()), encoding="utf-8")
+    (ws / "test_t.py").write_text(_FOURTEEN, encoding="utf-8")
+    run = ("bash -c 'python3 -m unittest test_t 2>&1'", None)
+    cmds = [
+        ("edit write a.py", _module({0})),  # 13 fail: strike 1
+        run,
+        ("edit write a.py", _module({0, 1})),  # 12 fail: progress, count starts over
+        ("edit write a.py", _module({5})),  # 13 fail: strike 1
+        ("edit write a.py", _module({6, 7})),  # 12 fail: not fewer than 12, strike 2
+        ("edit write a.py", _module({8})),  # 13 fail: strike 3 -> restart
+        ("done", "ok"),
+    ]
+    harness, coro = _run_scripted(tmp_path, ws, cmds)
+    session = await coro
+    restarts = [t for t in harness.store.get_turns(session.id) if t.event_type == "restart"]
+    assert len(restarts) == 1 and restarts[0].step == 6
