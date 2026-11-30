@@ -27,6 +27,18 @@ Polyglot has one number and thousands of runs behind it, which makes it good for
 - **A change that did not help stays in the record.** The history of every full run is committed in `bench/history.jsonl`, and ideas that did not work are listed with their evidence in [Not adopted](../architecture/decisions.md#not-adopted-and-why).
 - **Decide fast, then confirm.** Offline replay of recorded sessions and fixed-seed repeats come first; a full overnight run only confirms.
 
+## Small context windows (#137)
+
+Does the window budget (`--context-tokens`, AD-15) hold on a real model, and what does a small window cost? `nvidia/nemotron-3-ultra-550b-a55b`, v0.3.14, 2 runs per cell (2026-11-30):
+
+| task | 2,048 | 4,096 | 8,192 |
+|---|---|---|---|
+| focus (one exact edit) | 2/2, peak 1,453 | 2/2, peak 1,467 | 2/2, peak 1,546 |
+| code-medium (parser + report fix) | **0/2**, peak 1,779 | 2/2, peak 3,250 | 2/2, peak 5,689 |
+| qa | 2/2, peak 1,023 | 2/2, peak 1,007 | 2/2, peak 1,376 |
+
+The peak prompt never passed the budget in any cell. At 2,048 the code-medium files do not fit: the model re-read them for all 40 steps and never edited; at 4,096 it passed, also at the 40-step cap. A window under about 4k tokens is too small for a task that needs several files in view at once.
+
 ## Run them
 
 Both live in `bench/` of the repository, not in the package and not in CI, because they need real models. Each page has the commands. Start with the fast set:
