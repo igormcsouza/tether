@@ -482,3 +482,24 @@ def test_a_long_cut_thought_is_handed_back_as_its_last_part() -> None:
 
     msg = _handback("z" * HANDBACK_CHARS + "END")
     assert msg["content"].count("z") == HANDBACK_CHARS - 3 and "END" in msg["content"]
+
+
+async def test_the_turn_after_a_runaway_thought_is_sent_without_thinking() -> None:
+    """AD-61: a cut turn is followed by another cut 6 times as often; the next turn acts."""
+    seen: list[dict] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(json.loads(request.content))
+        if len(seen) == 1:
+            return httpx.Response(200, stream=_Counted([_line(_think()) for _ in range(5000)]))
+        return httpx.Response(200, json=_CMD)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    provider = OllamaProvider("m", client=client)
+    msgs = [{"role": "user", "content": "x"}]
+    await provider.generate(msgs, [])  # cut, then re-asked thinking off (2 requests)
+    await provider.generate(msgs, [])  # the cool-down turn
+    await provider.generate(msgs, [])  # thinking again
+    assert len(seen) == 4
+    assert seen[2]["think"] is False and seen[2]["stream"] is False
+    assert "think" not in seen[3] and seen[3]["stream"] is True

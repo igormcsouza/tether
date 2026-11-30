@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- On Ollama, the turn after a thought cut at the thinking budget is sent with thinking off, so the model acts instead of deliberating again (AD-61). A cut was followed by another cut 6 times as often as any other turn; on the six exercises with the most cuts, cuts halved and `qwen3.5:9b` passed 3 of 6 instead of 2.
+
 ### Fixed
 
 - A turn whose thinking was cut at the budget keeps the cut thought on its turn record (`turns.thinking`), so a runaway can be read afterwards (AD-29). It was stored empty: 22 of 385 turns in a full Polyglot run, 21% of the model time.

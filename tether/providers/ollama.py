@@ -40,6 +40,9 @@ REPLY_CEILING = 5120
 # Chars of a cut thought handed back to the think-off retry (~1.7k tokens; a 2,048-token thought
 # is ~7k chars). Without it the retry wrote its reasoning out as text, up to ~10k chars (AD-29).
 HANDBACK_CHARS = 6000
+# Turns sent with thinking off after a turn cut at THINK_BUDGET (AD-61): a runaway thought is
+# followed by another 6 times as often (30% vs 5% of turns), and each costs ~1 min of a 10 min run
+COOL_DOWN_TURNS = 1
 
 
 def _handback(thinking: str) -> dict[str, str]:
@@ -176,6 +179,7 @@ class OllamaProvider:
         self.timeout = timeout
         self._client = client
         self.params = dict(params or {})
+        self._cool = 0  # turns left with thinking off after a runaway thought (AD-61)
         self._limiter = limiter_for(f"ollama:{self.host}", rpm)
 
     def _get_client(self) -> httpx.AsyncClient:
@@ -241,6 +245,9 @@ class OllamaProvider:
         }
         if self.num_ctx - estimate_messages_tokens(messages, tools) < THINK_HEADROOM:
             payload["think"] = False  # an explicit `think` param below still wins
+        if self._cool:  # AD-61: the turn after a runaway thought acts instead of thinking again
+            self._cool -= 1
+            payload["think"] = False
         for key, value in self.params.items():  # top-level request keys vs sampling options
             if key in _TOP_LEVEL:
                 payload[key] = value
@@ -297,6 +304,7 @@ class OllamaProvider:
             first = ModelResponse(content="", completion_tokens=spent)
             cut = True
         if cut:
+            self._cool = COOL_DOWN_TURNS
             # cut by the budget without a command: ask the same turn once more, thinking off
             retry = {**payload, "think": False, "stream": False}  # keeps num_predict (AD-29)
             if first.thinking:  # hand the cut thought back: think-off, it is re-derived as prose
