@@ -117,3 +117,18 @@ def test_pipeline_row_shows_its_stages_model(tether: Tether, chaos) -> None:
     assert p.returncode == 0, p.stderr
     root = next(s for s in _sessions(tether) if not s["parent_id"])
     assert root["model"] == "e2e/scripted", root["model"]
+
+
+def test_a_quoted_goal_with_no_verb_spawns_a_child(tether: Tether, chaos) -> None:
+    """AD-30: nemotron typed `agent "Summarize diff.py ..."` and lost a step to an error."""
+    chaos.route("CHILD-TASK", ("done", "child done"))
+    chaos.route(
+        "PARENT-TASK",
+        'agent "CHILD-TASK summarize it"',
+        lambda body: f"agent wait {session_id_in(body)}",
+        ("done", "ok"),
+    )
+    r = tether.run("PARENT-TASK", "--tools", "agent", "--max-steps", "5")
+    assert r["status"] == "COMPLETED", r
+    child = next(s for s in _sessions(tether) if s["parent_id"] == r["id"])
+    assert child["goal"] == "CHILD-TASK summarize it" and child["status"] == "COMPLETED"

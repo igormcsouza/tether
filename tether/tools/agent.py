@@ -34,6 +34,10 @@ def make_agent_tool(
         if not args or args[0] in ("--help", "-h"):
             return help_str
 
+        # AD-30: a quoted goal with no verb (`agent "Summarize x.py"`) or spawn flags first is a
+        # spawn; a single unknown word stays an error, it may be a misspelt verb
+        if " " in args[0] or args[0] in ("--skill", "--model", "--tools"):
+            args = ["spawn", *args]
         sub = args[0]
 
         if sub == "spawn":

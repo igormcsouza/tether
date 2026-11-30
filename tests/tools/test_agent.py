@@ -88,3 +88,24 @@ async def test_agent_tool_subcommands(tmp_path: Path) -> None:
     store.update_session(cid, status="RUNNING")
     assert "running session" in await aspec.invoke(["send", cid, "live msg"])
     assert "Error: unknown subcommand" in await aspec.invoke(["bogus"])
+
+
+async def test_a_quoted_goal_without_a_verb_is_a_spawn(tmp_path: Path) -> None:
+    """AD-30: `agent "Summarize diff.py ..."` (nemotron, no verb) spawns; `agent bogus` does not."""
+    store = SQLiteStore(db_path=tmp_path / "tether.db")
+    parent = store.create_session("Parent")
+    spawned: list[str] = []
+    aspec = make_agent_tool(
+        store=store,
+        parent_session_id=parent.id,
+        default_model="ollama/qwen3.5:9b",
+        parent_sandbox=SandboxPolicy(workspace_root=tmp_path),
+        skill_loader=SkillLoader(search_dirs=[]),
+        worker_spawner=lambda sid: (spawned.append(sid), 1)[1],
+    )
+    out = await aspec.invoke(["Summarize diff.py in 3 bullets"])
+    assert len(spawned) == 1 and spawned[0] in out
+    assert store.get_session(spawned[0]).goal == "Summarize diff.py in 3 bullets"
+    await aspec.invoke(["--tools", "web", "find x"])
+    assert len(spawned) == 2
+    assert "unknown subcommand" in await aspec.invoke(["spwan"]) and len(spawned) == 2
