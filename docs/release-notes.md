@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased
+
+### Fixed
+
+- A test run that fails fewer tests than any before it no longer counts toward a restart (AD-59). With the auto-test, "the same tests failed 3 times" meant two rewrites, and `qwen3.5:9b` was reset while it was closing in: 9 of 18 restarts in a full Polyglot run (book-store 19 -> 15 failing, poker 37 -> 27, zipper 14 -> 4). A timeout or an import error before the first full run of the suite no longer counts against it either.
+
 ## v0.3.13 (2026-11-27)
 
 ### Security
