@@ -1563,7 +1563,7 @@ class Harness:
             wrap-up did not end): restart from a described state, and once restarts are used
             up hand the task back to the caller (WAITING_INPUT) instead of burning steps."""
             nonlocal restarts, last_action_sig, read_file, read_run, loop_run, stalls, attempted
-            nonlocal attempt_low, attempt_size
+            nonlocal attempt_low, attempt_size, last_run
             handback = restarts if restarts >= MAX_RESTARTS else 0
             tried = describe_attempts(
                 list(modified_files(sandbox.workspace_root, rec.created_at)),
@@ -1592,6 +1592,8 @@ class Harness:
                 ),
                 best_failed=best[0] if best and fresh else None,
             )
+            if fresh:  # the next [regression] note compares with the files now in place
+                last_run = (last_run[0], best[1]) if best and last_run else None
             if handback:
                 answer = await final_answer(step)
                 text = _with_answer(answer, text) if answer else text + reply_note()
@@ -2332,6 +2334,8 @@ class Harness:
                     stale.clear()
                     attempt_low, attempt_size = None, 0
                     if reset_originals(best[2]):
+                        # the next [regression] note compares with the version now in place
+                        last_run = (last_run[0], best[1]) if last_run else None
                         out += (
                             f"\n[RESTORED] Your last {RESTART_AFTER_FAILS} changes did not beat "
                             "your best version, so its files are back. It failed only: "

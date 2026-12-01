@@ -41,7 +41,7 @@ A package that is not installed gets the same kind of line, with the install tha
 [hint] `tabulate` is not installed. Install it in a workspace venv, no root needed: `uv venv && uv pip install tabulate`, then run `.venv/bin/python`.
 ```
 
-**A named regression (`[regression]`).** Tether remembers which tests failed on the last run of the same suite. If tests that passed then fail now, one line says which:
+**A named regression (`[regression]`).** Tether remembers which tests failed on the last run of the same suite (after tether puts a best version back, that version's failing tests). If tests that passed then fail now, one line says which:
 
 ```text
 [regression] Your last change broke 1 test(s) that passed before: test_o_wins; now passing: test_x_wins. Keep what worked.
