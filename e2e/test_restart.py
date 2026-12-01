@@ -63,3 +63,29 @@ def test_a_near_pass_comes_back_in_place_and_the_history_stays(tether: Tether, c
     assert any("[RESTORED]" in t["content"] and "test_x" in t["content"] for t in turns)
     assert (tether.ws / "a.py").read_text() == best
     assert "# BEST" in json.dumps(chaos.requests[4]["messages"]), "history kept"
+
+
+def test_after_a_restore_the_regression_note_compares_with_the_restored_version(
+    tether: Tether, chaos
+) -> None:
+    """A test the restored version already failed is not blamed on the next change."""
+    tests = "".join(
+        f"    def test_{n}(self):\n        self.assertEqual(a.{n.upper()}, 1)\n" for n in "uvwx"
+    )
+    (tether.ws / "test_t.py").write_text(
+        f"import unittest\nimport a\n\n\nclass T(unittest.TestCase):\n{tests}"
+    )
+    stub = tether.ws / "a.py"
+    stub.write_text("U = 0\n")
+    os.utime(stub, (time.time() - 100,) * 2)
+    chaos.script(
+        ("edit write a.py", "U = V = W = 1  # BEST\n"), RUN,  # fails test_x
+        ("edit write a.py", "V = W = X = 1  # A\n"),  # fails test_u
+        ("edit write a.py", "V = W = X = 1  # B\n"),  # -> [RESTORED]
+        ("edit write a.py", "U = V = W = 1\nX = 0  # NEXT\n"),  # fails test_x again
+        ("done", "ok"),
+    )  # fmt: skip
+    d = tether.run("make the tests pass", "--tools", "edit,bash", "--max-steps", "20")
+    turns = tether.turns(d["id"])
+    at = next(i for i, t in enumerate(turns) if "[RESTORED]" in t["content"])
+    assert not any("[regression]" in t["content"] for t in turns[at + 1 :])

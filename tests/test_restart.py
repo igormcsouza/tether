@@ -191,6 +191,42 @@ async def test_a_near_pass_goes_back_to_that_version_in_place(tmp_path: Path) ->
     assert "best version" in note and "test_x" in note
 
 
+async def test_after_a_restore_the_regression_note_compares_with_the_restored_version(
+    tmp_path: Path,
+) -> None:
+    """6 of 12 first `[regression]` notes after a `[RESTORED]` (v0.3.13/14 runs) blamed the next
+    change for a test the restored version already failed: the note compared with the run
+    before the restore."""
+    ws = tmp_path / "ws"
+    ws.mkdir()
+    (ws / "a.py").write_text("X = 0  # STUB\n", encoding="utf-8")
+    past = time.time() - 100
+    os.utime(ws / "a.py", (past, past))
+    tests = "".join(
+        f"    def test_{n}(self):\n        self.assertEqual(a.{n.upper()}, 1)\n" for n in "uvwx"
+    )
+    (ws / "test_t.py").write_text(
+        f"import unittest\nimport a\n\n\nclass T(unittest.TestCase):\n{tests}", encoding="utf-8"
+    )
+    run = ("bash -c 'python3 -m unittest test_t 2>&1'", None)
+    best = "U = V = W = 1  # BEST\n"  # fails test_x
+    tries = [best, "V = W = X = 1  # A\n", "V = W = X = 1  # B\n"]  # fail test_u
+    cmds = [c for body in tries for c in (("edit write a.py", body), run)]
+    cmds += [("edit write a.py", "U = V = W = 1\nX = 0  # NEXT\n"), run]  # fails test_x again
+    harness = Harness(
+        db_path=tmp_path / "tether.db",
+        tools=["edit", "bash"],
+        sandbox=SandboxPolicy(workspace_root=ws, use_kernel_sandbox=False),
+        provider=FakeScriptedProvider(_script(cmds)),
+        max_steps=20,
+    )
+    session = await harness.run("make the tests pass")
+    turns = harness.store.get_turns(session.id)
+    restored = next(i for i, t in enumerate(turns) if "[RESTORED]" in (t.content or ""))
+    after = "".join(t.content or "" for t in turns[restored + 1 :])
+    assert "[regression]" not in after  # test_x failed in the restored version too
+
+
 def test_failing_count_reads_the_summary_when_names_are_cut() -> None:
     """paasio run cut by `| head -50` named 3 of 12 errors; the best version was misjudged."""
     names = frozenset({"test_a", "test_b"})
