@@ -277,3 +277,32 @@ def test_compact_output_collapses_long_tracebacks_to_last_two_frames() -> None:
     short = "Traceback (most recent call last):\n" + frame(1) + "KeyError: 1\n"
     assert _compact_output(short, Path("/ws")).count("File") == 1
     assert "^^^" not in _compact_output(short, Path("/ws"))
+
+
+def test_compact_output_drops_passing_test_lines() -> None:
+    """North star: `-v` pass lines were 8-13% of observation chars on Polyglot (v0.3.13/14);
+    failures, the summary and lines that only look like passes stay."""
+    from tether.sandbox import _compact_output
+
+    unittest_v = (
+        "test_a (m_test.T.test_a) ... ok\n"
+        "test_b (m_test.T.test_b) ... FAIL\n"
+        "test_c (m_test.T.test_c) ... ok\n"
+        "FAIL: test_b (m_test.T.test_b)\nAssertionError: 1 != 2\n"
+        "Ran 3 tests in 0.001s\nFAILED (failures=1)\n"
+    )
+    assert _compact_output(unittest_v, Path("/ws")) == (
+        "test_b (m_test.T.test_b) ... FAIL\n"
+        "FAIL: test_b (m_test.T.test_b)\nAssertionError: 1 != 2\n"
+        "Ran 3 tests in 0.001s\nFAILED (failures=1)\n"
+    )
+    pytest_v = (
+        "m_test.py::test_a PASSED                 [ 50%]\n"
+        "m_test.py::test_b FAILED                 [100%]\n"
+        "1 failed, 1 passed in 0.01s\n"
+    )
+    assert _compact_output(pytest_v, Path("/ws")) == (
+        "m_test.py::test_b FAILED                 [100%]\n1 failed, 1 passed in 0.01s\n"
+    )
+    kept = "  indented ... ok\nprint says ... ok then more\n"
+    assert _compact_output(kept, Path("/ws")) == kept

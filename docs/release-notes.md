@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased
+
+### Changed
+
+- `bash` no longer lists each passing test of verbose test output (`... ok`, `PASSED`); failures, tracebacks and the summary stay (AD-62). Those lines were 8-13% of what `qwen3.5:9b` read in a Polyglot run.
+
 ## v0.3.14 (2026-11-30)
 
 ### Changed
