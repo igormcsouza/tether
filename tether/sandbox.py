@@ -706,6 +706,8 @@ def _container_mode() -> bool:
 
 
 _RULE_LINE = re.compile(r"^(?:={20,}|-{20,})$\n?", re.M)
+# A passing test in verbose unittest / pytest output; the summary line still counts them
+_PASS_LINE = re.compile(r"^(?:\S.* \.\.\. ok|\S+::\S+ PASSED(?: +\[ *\d+%\])?)$\n?", re.M)
 
 
 _CARET = re.compile(r"^\s*[\^~]+\s*$")
@@ -736,8 +738,9 @@ def _collapse_tracebacks(lines: list[str]) -> list[str]:
 
 
 def _compact_output(text: str, root: Path) -> str:
-    """Token saver: drop rule lines, the workspace prefix and the middle of long tracebacks."""
-    text = _RULE_LINE.sub("", text.replace(f"{root}/", ""))
+    """Token saver: drop rule lines, passing-test lines, the workspace prefix and the middle of
+    long tracebacks."""
+    text = _PASS_LINE.sub("", _RULE_LINE.sub("", text.replace(f"{root}/", "")))
     return "\n".join(_collapse_tracebacks(text.split("\n")))
 
 
