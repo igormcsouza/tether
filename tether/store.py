@@ -154,8 +154,13 @@ _SUBCOMMAND_TOOLS: dict[str, set[str]] = {
 _CD_LEAD = re.compile(r"^(?:bash\s+)?(?:cd\s+\S+\s*(?:&&|;)\s*)+")
 
 
+# the outcomes a `done` call is recorded with, however it was typed
+DONE_OUTCOMES = ("completed", "gate_fail", "gate_error")
+
+
 def is_done_call(cmd: str | None) -> bool:
-    """True only for a real `done` call: `done,` (an unknown command) is not one."""
+    """True for a plain `done` command as stored; a `done` typed in another form (`done,`) is
+    told apart by its recorded outcome (`DONE_OUTCOMES`)."""
     return (cmd or "").split(None, 1)[:1] == ["done"]
 
 
@@ -1138,7 +1143,11 @@ class SQLiteStore:
                     if tid == TELL_EXPLORE:
                         followed = bool(cmd) and not is_quiet(cmd)
                     else:
-                        followed = is_done_call(cmd)
+                        # a `done` typed as text (`act("done", stdin=...)`, `done, stdin=...`) is
+                        # unwrapped when it runs, so the turn's outcome says it was one
+                        followed = is_done_call(cmd) or (
+                            nxt is not None and nxt.event_type in DONE_OUTCOMES
+                        )
                     counts[tid][1] += int(followed)
         notices = [(tid, fired, ok) for tid, (fired, ok) in counts.items() if fired]
 
