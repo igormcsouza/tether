@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- A repeated command is answered with one short `[LOOP]` line that quotes only the command's first line (at most 80 characters). The old notes pasted the whole command back: a repeated whole-file write made a median 1,945-character note (up to 6,645). Cycles and long read runs use the same `[LOOP]` tag, and the hint and regression notes are now `[HINT]` and `[REGRESSION]`, so every notice has the same `[TAG] what happened. what to do` form.
+
 - `tether stats` counted a `done` the model typed as text (`act("done", stdin=...)`) as not following the notice that asked for it; on stored Polyglot runs the "tests pass" notice read 22% followed instead of 56%. `tether stats --json` now has the `notices` key.
 
 ## v0.3.15 (2026-12-02)

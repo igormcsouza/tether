@@ -78,4 +78,4 @@ async def test_the_hint_reaches_the_model(tmp_path: Path) -> None:
     )
     await h.run("goal")
     seen = "\n".join(m["content"] for m in provider.recorded_calls[1])
-    assert "[hint] `WHITE` is defined inside `class Board` in go.py" in seen
+    assert "[HINT] `WHITE` is defined inside `class Board` in go.py" in seen

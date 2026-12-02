@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import FakeScriptedProvider
-from tether import ActionCall, Harness, ModelResponse, tool
+from tether import ActionCall, Harness, ModelResponse
 from tether.sandbox import SandboxPolicy
 
 
@@ -85,14 +85,21 @@ async def test_a_shell_write_without_bash_prefix_makes_the_file_readable_again(
     assert "X = 2" in _prompt(provider, 4)
 
 
-async def test_escalated_loop_message_from_the_second_repeat(tmp_path: Path) -> None:
-    @tool(name="ping", description="Ping a host")
-    def ping(host: str) -> str:
-        return f"pong {host}"
-
-    provider = FakeScriptedProvider(_script(["ping x"] * 4))
-    harness = Harness(db_path=tmp_path / "tether.db", tools=[ping], provider=provider)
+async def test_a_repeat_note_is_one_line_that_quotes_the_command_head(tmp_path: Path) -> None:
+    """A repeated heredoc was quoted whole: stall notes ran a median 1,945 chars (58 in stored
+    Polyglot runs, up to 6,645). Now one line quotes the first line, at most 80 chars (AD-5)."""
+    body = "\n".join(f"line_{i} = {i}" for i in range(200))
+    write = f"cat > a.py << 'EOF'\n{body}\nEOF"
+    provider = FakeScriptedProvider(_script(["bash true", write, write]))
+    harness = Harness(
+        db_path=tmp_path / "tether.db",
+        tools=["bash"],
+        provider=provider,
+        sandbox=SandboxPolicy(workspace_root=tmp_path, use_kernel_sandbox=False),
+    )
     await harness.run("goal")
-    assert "Do not repeat it" in _prompt(provider, 2)
-    assert "already have this output above" not in _prompt(provider, 2)
-    assert "already have this output above" in _prompt(provider, 3)
+    msgs = provider.recorded_calls[-1]
+    text = next(str(m["content"]) for m in reversed(msgs) if "[LOOP]" in str(m.get("content")))
+    note = text[text.index("[LOOP]") :].rstrip(")")
+    assert "\n" not in note and len(note) < 300
+    assert "`cat > a.py << 'EOF'…`" in note and "line_199" not in note

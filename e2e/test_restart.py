@@ -88,4 +88,4 @@ def test_after_a_restore_the_regression_note_compares_with_the_restored_version(
     d = tether.run("make the tests pass", "--tools", "edit,bash", "--max-steps", "20")
     turns = tether.turns(d["id"])
     at = next(i for i, t in enumerate(turns) if "[RESTORED]" in t["content"])
-    assert not any("[regression]" in t["content"] for t in turns[at + 1 :])
+    assert not any("[REGRESSION]" in t["content"] for t in turns[at + 1 :])

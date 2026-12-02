@@ -110,7 +110,7 @@ def test_identical_repeat_is_a_loop_stall(tether: Tether, chaos) -> None:
     chaos.script("bash true", "bash true", ("done", "ok"))
     r = tether.run("loop", "--tools", "bash")
     assert tether.events(r["id"]) == ["ok", "loop_stall", "completed"]
-    assert "[LOOP DETECTED]" in _last_prompt(chaos)
+    assert "[LOOP]" in _last_prompt(chaos)
 
 
 def test_stall_after_a_change_with_a_passing_gate_is_completed(tether: Tether, chaos) -> None:
@@ -196,7 +196,7 @@ def test_done_with_a_stdin_flag_keeps_the_answer_clean(tether: Tether, chaos) ->
 def test_two_command_cycle_is_a_cycle_stall(tether: Tether, chaos) -> None:
     chaos.script(*(["bash echo a", "bash echo b"] * 3), ("done", "ok"))
     r = tether.run("cycle", "--tools", "bash")
-    assert "cycle_stall" in tether.events(r["id"]) and "[CYCLE DETECTED]" in _last_prompt(chaos)
+    assert "cycle_stall" in tether.events(r["id"]) and "You keep repeating" in _last_prompt(chaos)
 
 
 def test_lost_indentation_is_flagged_immediately(tether: Tether, chaos) -> None:
