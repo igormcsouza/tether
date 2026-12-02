@@ -165,7 +165,7 @@ The harness passes neutral messages (assistant `tool_calls` with `id` and dict `
       members_order: source
 
 
-Ollama: an unknown model fails with `Ollama model … not found; installed: …`. Set `TETHER_OLLAMA_FALLBACK=1` (or `OllamaProvider(fallback=True)`) to substitute an installed model instead; a warning is printed to stderr and `tether stats` records the substitute.
+Ollama: an unknown model fails with `Ollama model … not found; installed: …`. Set `TETHER_OLLAMA_FALLBACK=1` (or `OllamaProvider(fallback=True)`) to substitute an installed model instead (one of the same family, the name before `:`, when there is one, else the first installed); a warning is printed to stderr and `tether stats` records the substitute.
 
 ### `tether.providers.ollama`
 

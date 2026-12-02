@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased
+
+### Changed
+
+- `TETHER_OLLAMA_FALLBACK=1` substitutes an installed model of the same family as the requested one (`qwen3.5:9b` missing -> `qwen3.5:4b`), else the first installed; it no longer prefers any model by name. The session records the substitute for any provider, not only Ollama.
+
 ## v0.3.15 (2026-12-02)
 
 ### Changed
