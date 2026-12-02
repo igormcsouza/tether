@@ -300,7 +300,7 @@
     "role": "assistant"
    },
    {
-    "content": "Observation:\n[obs_7] [a.txt lines 1-1 of 1]\n   1: hello world, this line is long enough to keep around for the nudge trace\n[NUDGE] No file changes for 6 steps. If the task is complete call `done`; otherwise make your next edit.",
+    "content": "Observation:\n[obs_7] [a.txt lines 1-1 of 1]\n   1: hello world, this line is long enough to keep around for the nudge trace",
     "role": "user"
    }
   ],
@@ -366,7 +366,7 @@
     "role": "assistant"
    },
    {
-    "content": "Observation:\n[obs_7] [a.txt lines 1-1 of 1]\n   1: hello world, this line is long enough to keep around for the nudge trace\n[NUDGE] No file changes for 6 steps. If the task is complete call `done`; otherwise make your next edit.",
+    "content": "Observation:\n[obs_7] [a.txt lines 1-1 of 1]\n   1: hello world, this line is long enough to keep around for the nudge trace",
     "role": "user"
    },
    {
@@ -440,7 +440,7 @@
     "role": "assistant"
    },
    {
-    "content": "Observation:\n[obs_7] [a.txt lines 1-1 of 1]\n   1: hello world, this line is long enough to keep around for the nudge trace\n[NUDGE] No file changes for 6 steps. If the task is complete call `done`; otherwise make your next edit.",
+    "content": "Observation:\n[obs_7] [a.txt lines 1-1 of 1]\n   1: hello world, this line is long enough to keep around for the nudge trace",
     "role": "user"
    },
    {
@@ -476,7 +476,7 @@
  "files": {
   "a.txt": "hello world, this line is long enough to keep around for the nudge trace\n"
  },
- "peak_tokens": 597,
+ "peak_tokens": 571,
  "result": "written",
  "status": "COMPLETED",
  "step_count": 10

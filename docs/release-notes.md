@@ -4,6 +4,8 @@
 
 ### Changed
 
+- After a change, six read-only steps in a row no longer add a "call `done` if the task is complete" nudge (AD-20). It was followed 2 of 23 times (stored runs plus 27 general, plan and review tasks on `qwen3.5:9b`); the "tests pass" nudge and the implicit gate still finish a session whose work is done.
+
 - `TETHER_OLLAMA_FALLBACK=1` substitutes an installed model of the same family as the requested one (`qwen3.5:9b` missing -> `qwen3.5:4b`), else the first installed; it no longer prefers any model by name. The session records the substitute for any provider, not only Ollama.
 
 ### Fixed
