@@ -194,7 +194,7 @@ async def test_a_near_pass_goes_back_to_that_version_in_place(tmp_path: Path) ->
 async def test_after_a_restore_the_regression_note_compares_with_the_restored_version(
     tmp_path: Path,
 ) -> None:
-    """6 of 12 first `[regression]` notes after a `[RESTORED]` (v0.3.13/14 runs) blamed the next
+    """6 of 12 first `[REGRESSION]` notes after a `[RESTORED]` (v0.3.13/14 runs) blamed the next
     change for a test the restored version already failed: the note compared with the run
     before the restore."""
     ws = tmp_path / "ws"
@@ -224,7 +224,7 @@ async def test_after_a_restore_the_regression_note_compares_with_the_restored_ve
     turns = harness.store.get_turns(session.id)
     restored = next(i for i, t in enumerate(turns) if "[RESTORED]" in (t.content or ""))
     after = "".join(t.content or "" for t in turns[restored + 1 :])
-    assert "[regression]" not in after  # test_x failed in the restored version too
+    assert "[REGRESSION]" not in after  # test_x failed in the restored version too
 
 
 def test_failing_count_reads_the_summary_when_names_are_cut() -> None:

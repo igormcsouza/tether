@@ -372,6 +372,17 @@ def undo_damage(
     return out, bool(broken)
 
 
+STALL_QUOTE = 80  # chars of a command a stall note quotes
+
+
+def _quote(cmd: str) -> str:
+    """A command's first line, at most STALL_QUOTE chars, `…` when cut."""
+    whole = cmd.strip()
+    line = whole.split("\n", 1)[0]
+    cut = len(line) > STALL_QUOTE or "\n" in whole
+    return line[:STALL_QUOTE] + ("…" if cut else "")
+
+
 @dataclass
 class StallGuard:
     """Stalls (AD-21): an identical repeat, a 2- to 4-command cycle, `range_reads` reads of one
@@ -383,7 +394,6 @@ class StallGuard:
     history: list[tuple[str, str | None]] = field(default_factory=list)
     read_file: str | None = None
     read_run: int = 0
-    loop_run: int = 0
     stalls: int = 0  # warnings since the last change
     read_counts: Counter[str] = field(default_factory=Counter)
 
@@ -395,7 +405,7 @@ class StallGuard:
     def start_over(self) -> None:
         self.forget_actions()
         self.read_counts.clear()
-        self.read_file, self.read_run, self.loop_run, self.stalls = None, 0, 0, 0
+        self.read_file, self.read_run, self.stalls = None, 0, 0
 
     def check(self, cmd: str, stdin: str | None) -> tuple[str | None, list[str] | None, str | None]:
         """(kind, cycle, read target): kind is loop, cycle, range, echo or None."""
@@ -423,53 +433,37 @@ class StallGuard:
         target: str | None,
         wrote: dict[str, None],
     ) -> str:
-        """The note a skipped stall gets (loop, cycle, range)."""
+        """The one-line note a skipped stall gets (loop, cycle, range); a command is quoted by
+        its first line, at most STALL_QUOTE chars (a repeated heredoc is the whole file)."""
         if kind == "range":
             self.read_run = max(0, self.range_reads - 2)  # repeat offenders: warn every 2nd
             return (
-                f"[CYCLE DETECTED] {self.range_reads} reads of `{target}` in a row "
-                "without editing. Stop exploring: make your edit now (a whole-file "
-                '`edit write` is fine), or call `act("done", stdin="...")`.'
+                f"[LOOP] {self.range_reads} reads of `{target}` in a row and no edit. "
+                "Make the edit or call `done`."
             )
         if kind == "cycle":
             self.history.clear()
+            steps = " -> ".join(f"`{_quote(c)}`" for c in cycle or [])
             return (
-                f"[CYCLE DETECTED] You are repeating the commands "
-                f"{' -> '.join(f'`{c}`' for c in cycle or [])} "
-                "and the output/file may not have changed. Stop: re-read the last output, "
-                "change your approach (for example a different pattern or a whole-file "
-                'edit), or call `act("done", stdin="...")`.'
+                f"[LOOP] You keep repeating {steps} and nothing changes. "
+                "Try another approach or call `done`."
             )
-        self.loop_run += 1
         if wrote:
-            # collect task: "write the file the task asked for" after it was written
-            # sent qwen3.5:9b back to re-read it (0 of 6 replays called `done`, 3 of 6
-            # with the files named)
+            # collect task: "write the file the task asked for" after it was written sent
+            # qwen3.5:9b back to re-read it (0 of 6 replays called `done`, 3 of 6 with the
+            # files named)
             written = ", ".join(list(wrote)[-3:])
             return (
-                f"[LOOP DETECTED] You just ran `{cmd.strip()}` again and its output is "
-                f"the same. You already wrote {written}. If that is what the task "
-                'asked for, finish now: act("done", stdin="<one-line summary>"). If '
-                "something is missing, change the file; reading it again changes "
-                "nothing."
-            )
-        if self.loop_run == 1:
-            return (
-                f"[LOOP DETECTED] You just ran `{cmd.strip()}` with identical input "
-                "in the previous step. Do not repeat it: use the output above, then "
-                "do what the task asked (write or edit the file) or call "
-                '`act("done", stdin="...")` to finish.'
+                f"[LOOP] `{_quote(cmd)}` ran again with the same output; you already wrote "
+                f"{written}. If that is the task, call `done`; else change the file."
             )
         return (
-            "[LOOP DETECTED] You already have this output above. Use it now: "
-            "write the file the task asked for or make the next edit, then call "
-            f'`act("done", stdin="...")`. Repeating `{cmd.strip()}` changes '
-            "nothing."
+            f"[LOOP] `{_quote(cmd)}` ran again with the same input; its output is above. "
+            "Use it: make the edit or call `done`."
         )
 
     def ran(self, cmd: str, stdin: str | None) -> None:
         self.last_sig = (cmd.strip(), stdin)
-        self.loop_run = 0
         self.history.append(self.last_sig)
 
 

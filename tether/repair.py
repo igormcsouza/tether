@@ -107,11 +107,11 @@ def import_hint(out: str, root: Path) -> str:
             if any(_defines(node, name) for node in scope.body):
                 kind = "class" if isinstance(scope, ast.ClassDef) else "def"
                 return (
-                    f"\n[hint] `{name}` is defined inside `{kind} {scope.name}` in {rel}, not at "
+                    f"\n[HINT] `{name}` is defined inside `{kind} {scope.name}` in {rel}, not at "
                     f"module level, so importing it from `{module}` fails. Define it at the top "
                     "level of the file."
                 )
-    return f"\n[hint] {rel} defines no top-level `{name}`; the importing code needs one."
+    return f"\n[HINT] {rel} defines no top-level `{name}`; the importing code needs one."
 
 
 _NO_MODULE = re.compile(r"No module named '(?P<m>[\w.]+)'")
@@ -150,7 +150,7 @@ def install_hint(out: str, root: Path, shown: set[str]) -> str:
     )
     what = f"`{module}` is not installed" if module else "pip is not available here"
     return (
-        f"\n[hint] {what}. Install it in a workspace venv, no root needed: {venv}, "
+        f"\n[HINT] {what}. Install it in a workspace venv, no root needed: {venv}, "
         "then run `.venv/bin/python`."
     )
 
@@ -204,7 +204,7 @@ def regression_note(before: tuple[int, frozenset[str]], after: tuple[int, frozen
         return ", ".join(names[:5]) + more
 
     note = (
-        f"\n[regression] Your last change broke {len(broke)} test(s) that passed before: "
+        f"\n[REGRESSION] Your last change broke {len(broke)} test(s) that passed before: "
         f"{listed(broke)}"
     )
     if fixed:
@@ -259,7 +259,7 @@ class RepairLoop:
         self.stale.clear()
 
     def compare_with_best(self) -> None:
-        """The files went back to the best version: the next [regression] note compares
+        """The files went back to the best version: the next [REGRESSION] note compares
         with that version's run (#398)."""
         if self.best and self.last_run:
             self.last_run = (self.last_run[0], self.best[1])

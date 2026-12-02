@@ -22,5 +22,5 @@ def test_for_loop_and_loop_after_write(tether: Tether, chaos) -> None:
     assert r["rc"] == 0, r
     outputs = tether.tool_outputs(r["id"])
     assert "1 a.py" in outputs[0], outputs
-    loop = next(o for o in outputs if o.startswith("[LOOP DETECTED]"))
-    assert "You already wrote out.md" in loop and 'act("done"' in loop
+    loop = next(o for o in outputs if o.startswith("[LOOP]"))
+    assert "you already wrote out.md" in loop and "call `done`" in loop

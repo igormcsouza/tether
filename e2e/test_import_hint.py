@@ -15,4 +15,4 @@ def test_a_name_inside_a_class_is_pointed_out(tether: Tether, chaos) -> None:
     r = tether.run("Make `from go_counting import WHITE` work", "--tools", "bash")
     assert (r["rc"], r["status"]) == (0, "COMPLETED"), r
     out = tether.tool_outputs(r["id"])[0]
-    assert "[hint] `WHITE` is defined inside `class Board` in go_counting.py" in out, out
+    assert "[HINT] `WHITE` is defined inside `class Board` in go_counting.py" in out, out

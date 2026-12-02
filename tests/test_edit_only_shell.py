@@ -117,6 +117,6 @@ async def test_a_loop_after_a_write_names_the_file_and_asks_for_done(tmp_path: P
         ("edit view out.md", None)
     ] * 2
     out = await _run(tmp_path, calls, ["edit"])
-    loop = next(o for o in out if o.startswith("[LOOP DETECTED]"))
-    assert "You already wrote out.md" in loop and 'act("done"' in loop
+    loop = next(o for o in out if o.startswith("[LOOP]"))
+    assert "you already wrote out.md" in loop and "call `done`" in loop
     assert "write the file the task asked for" not in loop

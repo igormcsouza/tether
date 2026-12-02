@@ -29,22 +29,22 @@ All of it is the harness's time, not the model's. No model call, no addition to 
         self.assertEqual(total(basket), 10240)
 ```
 
-**Where a missing name really is (`[hint]`).** When any command fails with `cannot import name 'X' from 'm'` or `module 'm' has no attribute 'X'` and `m.py` is a workspace file, tether looks `X` up in it. If `X` sits inside a class or a function, one line says so; if it is nowhere, one line says the file has no top-level `X`:
+**Where a missing name really is (`[HINT]`).** When any command fails with `cannot import name 'X' from 'm'` or `module 'm' has no attribute 'X'` and `m.py` is a workspace file, tether looks `X` up in it. If `X` sits inside a class or a function, one line says so; if it is nowhere, one line says the file has no top-level `X`:
 
 ```text
-[hint] `WHITE` is defined inside `class Board` in go_counting.py, not at module level, so importing it from `go_counting` fails. Define it at the top level of the file.
+[HINT] `WHITE` is defined inside `class Board` in go_counting.py, not at module level, so importing it from `go_counting` fails. Define it at the top level of the file.
 ```
 
 A package that is not installed gets the same kind of line, with the install that needs no root (a workspace venv), because system Pythons often ship without pip:
 
 ```text
-[hint] `tabulate` is not installed. Install it in a workspace venv, no root needed: `uv venv && uv pip install tabulate`, then run `.venv/bin/python`.
+[HINT] `tabulate` is not installed. Install it in a workspace venv, no root needed: `uv venv && uv pip install tabulate`, then run `.venv/bin/python`.
 ```
 
-**A named regression (`[regression]`).** Tether remembers which tests failed on the last run of the same suite (after tether puts a best version back, that version's failing tests). If tests that passed then fail now, one line says which:
+**A named regression (`[REGRESSION]`).** Tether remembers which tests failed on the last run of the same suite (after tether puts a best version back, that version's failing tests). If tests that passed then fail now, one line says which:
 
 ```text
-[regression] Your last change broke 1 test(s) that passed before: test_o_wins; now passing: test_x_wins. Keep what worked.
+[REGRESSION] Your last change broke 1 test(s) that passed before: test_o_wins; now passing: test_x_wins. Keep what worked.
 ```
 
 **A runtime trace.** When the same tests fail again after a change, or only a few still fail, tether runs the smallest failing test under a tracer and appends the calls into your code with arguments and results (two levels deep, at most 30 lines; a method called again on the same object omits `self`):

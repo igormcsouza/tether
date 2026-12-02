@@ -76,7 +76,7 @@ async def test_deterministic_loop_stall_breaker(tmp_path: Path) -> None:
         "completed",
     ]
     step5_prompt = "\n".join(m["content"] for m in provider.recorded_calls[4])
-    assert "[LOOP DETECTED]" in step5_prompt
+    assert "[LOOP]" in step5_prompt
 
 
 async def test_harness_lifecycle_and_edge_cases(
@@ -527,9 +527,9 @@ async def test_cycle_stall_three_command_cycle(tmp_path: Path) -> None:
     assert run.events == ["ok"] * 5 + ["cycle_stall", "completed"]
     assert run.calls == ["a.com", "b.com", "c.com", "a.com", "b.com"]
     nudge = "\n".join(m["content"] for m in run.provider.recorded_calls[6])
-    assert "[CYCLE DETECTED]" in nudge
+    assert "You keep repeating" in nudge
     assert "`ping a.com` -> `ping b.com` -> `ping c.com`" in nudge
-    assert "may not have changed" in nudge
+    assert "nothing changes" in nudge
 
 
 async def test_cycle_stall_two_command_cycle(tmp_path: Path) -> None:

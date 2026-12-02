@@ -374,7 +374,7 @@
     "role": "assistant"
    },
    {
-    "content": "Observation:\n[CYCLE DETECTED] 7 reads of `a.txt` in a row without editing. Stop exploring: make your edit now (a whole-file `edit write` is fine), or call `act(\"done\", stdin=\"...\")`.",
+    "content": "Observation:\n[LOOP] 7 reads of `a.txt` in a row and no edit. Make the edit or call `done`.",
     "role": "user"
    }
   ],
@@ -448,7 +448,7 @@
     "role": "assistant"
    },
    {
-    "content": "Observation:\n[CYCLE DETECTED] 7 reads of `a.txt` in a row without editing. Stop exploring: make your edit now (a whole-file `edit write` is fine), or call `act(\"done\", stdin=\"...\")`.",
+    "content": "Observation:\n[LOOP] 7 reads of `a.txt` in a row and no edit. Make the edit or call `done`.",
     "role": "user"
    },
    {
@@ -476,7 +476,7 @@
  "files": {
   "a.txt": "hello world, this line is long enough to keep around for the nudge trace\n"
  },
- "peak_tokens": 620,
+ "peak_tokens": 597,
  "result": "written",
  "status": "COMPLETED",
  "step_count": 10

@@ -15,6 +15,6 @@ def test_missing_package_hint_once_and_host_reads(tether: Tether, chaos) -> None
     r = tether.run("use a package", "--tools", "bash", "--max-steps", "6")
     assert r["rc"] == 0, r
     outputs = tether.tool_outputs(r["id"])
-    assert "[hint] `no_such_pkg_e2e` is not installed" in outputs[0], outputs
-    assert "[hint]" not in outputs[1]  # once per package
+    assert "[HINT] `no_such_pkg_e2e` is not installed" in outputs[0], outputs
+    assert "[HINT]" not in outputs[1]  # once per package
     assert "Sandbox violation" not in outputs[2] and "python3" in outputs[2]

@@ -50,7 +50,7 @@ def test_outcome_is_none_without_a_test_summary() -> None:
 
 def test_note_names_broken_and_fixed_tests() -> None:
     note = regression_note((3, frozenset({"test_b"})), (3, frozenset({"test_a", "test_c"})))
-    assert note.startswith("\n[regression]")
+    assert note.startswith("\n[REGRESSION]")
     assert "test_a" in note and "test_c" in note  # broke
     assert "test_b" in note  # newly passing
     assert note.index("test_a") < note.index("test_b")
@@ -105,7 +105,7 @@ async def test_the_observation_after_a_regressing_change_names_it(tmp_path: Path
     def seen(call: int) -> str:
         return "\n".join(str(m.get("content") or "") for m in provider.recorded_calls[call])
 
-    assert "[regression]" not in seen(2)  # first test run: nothing to compare with
-    after = seen(4).split("[regression]", 1)
+    assert "[REGRESSION]" not in seen(2)  # first test run: nothing to compare with
+    after = seen(4).split("[REGRESSION]", 1)
     assert len(after) == 2
     assert "test_a" in after[1].splitlines()[0] and "test_b" in after[1].splitlines()[0]
