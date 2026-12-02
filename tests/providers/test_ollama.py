@@ -78,7 +78,7 @@ async def test_ollama_provider_and_connection_pooling() -> None:
         )
 
     client_ollama = httpx.AsyncClient(transport=httpx.MockTransport(ollama_handler))
-    op = OllamaProvider("missing:model", client=client_ollama, fallback=True)
+    op = OllamaProvider("qwen3.5:27b", client=client_ollama, fallback=True)
     r1 = await op.generate([{"role": "user", "content": "hi"}], [])
     assert op.model_name == "qwen3.5:9b"
     assert r1.action is not None and r1.action.cmd == "done 'ok'"

@@ -193,15 +193,14 @@ class OllamaProvider:
             await self._client.aclose()
 
     async def _resolve_installed_model(self, client: httpx.AsyncClient) -> str | None:
-        """Query Ollama `/api/tags` to find an installed Qwen (or fallback) model if 404."""
+        """An installed model to use when the requested one 404s (AD-5: none preferred by name).
+
+        The same family (the name before `:`) if one is installed, else the first one."""
         models = await self._installed_models(client)
-        if not models:
-            return None
-        # Prefer any installed Qwen model first
-        for m in models:
-            if "qwen" in m.lower():
-                return m
-        return models[0]
+        family = self.model_name.split(":", 1)[0]
+        return next((m for m in models if m.split(":", 1)[0] == family), None) or next(
+            iter(models), None
+        )
 
     async def _chat(
         self, client: httpx.AsyncClient, payload: dict[str, Any], *, stream: bool = False
