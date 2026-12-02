@@ -1399,6 +1399,7 @@ class Harness:
                 num_ctx=self.max_context_tokens,
                 params=rec.sandbox_config.get("params") or None,
             )
+            asked_model = getattr(provider, "model_name", None)
         except Exception as exc:  # e.g. empty api_key_env or bad providers.yaml: fail early
             self.store.add_turn(
                 session_id=session_id,
@@ -1697,10 +1698,12 @@ class Harness:
                 prompt_tokens = resp.prompt_tokens if resp.prompt_tokens > 0 else est_tokens
                 completion_tokens = resp.completion_tokens
                 actual_tokens = max(est_tokens, prompt_tokens + completion_tokens)
+                # a provider that substituted another model (TETHER_OLLAMA_FALLBACK) says so by
+                # its model_name; the session records the model that actually answered
+                answered_by = getattr(provider, "model_name", None)
                 resolved_model = (
-                    f"ollama/{provider.model_name}"
-                    if rec.model.startswith("ollama/")
-                    and not rec.model.endswith(provider.model_name)
+                    rec.model.removesuffix(asked_model) + answered_by
+                    if asked_model and answered_by and answered_by != asked_model
                     else None
                 )
                 self.store.update_session(

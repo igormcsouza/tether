@@ -1216,3 +1216,21 @@ async def test_redirected_echo_is_not_a_bare_echo(tmp_path: Path) -> None:
     session, events = await _workspace_run(tmp_path, cmds, max_steps=10)
     assert "loop_stall" not in events
     assert session.result == "ok"
+
+
+async def test_a_provider_that_substitutes_a_model_records_the_model_that_answered(
+    tmp_path: Path,
+) -> None:
+    """Any provider that swaps the model (Ollama's TETHER_OLLAMA_FALLBACK) shows it by its
+    model_name; the session records it with the same prefix, no vendor check (AD-5)."""
+
+    class SwappingProvider:
+        model_name = "asked:9b"
+
+        async def generate(self, messages: Any, tools: Any) -> ModelResponse:
+            self.model_name = "installed:4b"
+            return ModelResponse(content="", action=ActionCall(cmd="done", stdin="ok"))
+
+    h = Harness(db_path=tmp_path / "t.db", model="anyvendor/asked:9b", provider=SwappingProvider())
+    rec = h.create_session("goal")
+    assert (await h.execute_session(rec.id)).model == "anyvendor/installed:4b"
