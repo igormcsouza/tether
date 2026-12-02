@@ -367,3 +367,43 @@ def test_elided_test_file_keeps_an_index_of_its_tests() -> None:
     assert "tests in the elided" not in elide_active_observation(
         "obs_2", "x\n" * 900, max_chars=600
     )
+
+
+def test_a_heredoc_write_superseded_by_a_later_write_of_the_file_replays_a_prefix() -> None:
+    """AD-63: qwen3.5:9b rewrites whole files as bash heredocs in `cmd`; old versions were
+    replayed in full (median 18% of the prompt in a v0.3.14 Polyglot run). Only the latest
+    write of each file stays whole; an earlier one keeps a 400-char prefix, like stdin (AD-16)."""
+    body = "\n".join(f"line_{i} = {i}" for i in range(200))
+    first = f"cat > a.py << 'EOF'\n{body}\nEOF"
+    second = f"cat > a.py <<EOF\n{body}\nx = 1\nEOF"
+    other = f"cat > b.py << 'EOF'\n{body}\nEOF"
+    turns = [
+        TurnRecord(1, "s", 1, "assistant", "", first, None, None, 0.0),
+        TurnRecord(2, "s", 1, "tool", "ok", None, None, None, 0.0),
+        TurnRecord(3, "s", 2, "assistant", "", other, None, None, 0.0),
+        TurnRecord(4, "s", 2, "tool", "ok", None, None, None, 0.0),
+        TurnRecord(5, "s", 3, "assistant", "", second, None, None, 0.0),
+        TurnRecord(6, "s", 3, "tool", "ok", None, None, None, 0.0),
+    ]
+    for structured in (True, False):
+        msgs = ContextAssembler(structured=structured).assemble(
+            system_prompt="S", goal="g", turns=turns, observations={}, pins={}, current_step=4
+        )
+        sent = [str(m.get("tool_calls") or m["content"]) for m in msgs if m["role"] == "assistant"]
+        assert len(sent) == 3
+        assert "line_199" not in sent[0] and "line_1 = 1" in sent[0] and "…" in sent[0]
+        assert "EOF" in sent[0].split("…")[1]  # still a closed heredoc
+        assert "line_199" in sent[1] and "line_199" in sent[2]  # latest of each file stays
+    assert turns[0].tool_cmd == first  # the record is not changed
+
+
+def test_whole_write_target() -> None:
+    from tether.context import _whole_write
+
+    assert _whole_write("cat > a.py << 'EOF'\nx\nEOF") == "a.py"
+    assert _whole_write("cat <<EOF > b.py\nx\nEOF") == "b.py"
+    assert _whole_write("tee c.py <<EOF\nx\nEOF") == "c.py"
+    assert _whole_write("edit write d.py") == "d.py"
+    assert _whole_write("cat >> a.py << 'EOF'\nx\nEOF") is None  # an append is not whole
+    assert _whole_write("python3 - << 'EOF'\nprint(1)\nEOF") is None
+    assert _whole_write("cat > a.py << EOF\nx\nEOF\npython3 a.py") is None

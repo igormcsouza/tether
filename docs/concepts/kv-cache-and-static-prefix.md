@@ -15,7 +15,7 @@ The rule is simple and absolute: **the beginning of the conversation never chang
 - The system prompt and the `act` tool description are built once and never edited. A tool you did not enable at the start is never added later.
 - Notes and nudges ("you have not changed anything for six steps") are appended to the output of the step they concern. They are history, not prefix.
 - Your pinned notes (`mem pin`) go on the last message, not near the top, so every earlier message stays identical from step to step.
-- Past tool calls are replayed in exactly the same form each time, with their input shown as a fixed 400-character prefix.
+- Past tool calls are replayed in exactly the same form each time, with their input shown as a fixed 400-character prefix. One exception: a file written whole in the command itself (a shell heredoc) is shown in full until the model writes that file whole again; from then on the older write shows a 400-character prefix, so the cache is rebuilt from that point once.
 - On Anthropic, the system prompt and tool description are marked as cacheable.
 
 This is also why [`tether retro`](../guides/basic/review-and-debug.md) only ever proposes edits you apply later, and never rewrites instructions while a session is running.
