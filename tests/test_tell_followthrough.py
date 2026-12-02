@@ -23,9 +23,9 @@ def _act(cmd: str) -> ModelResponse:
 
 @pytest.fixture
 def tight_nudges(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("QUIET_NUDGE_STEPS", "EXPLORE_NUDGE_STEPS"):
+    for name in ("EXPLORE_NUDGE_STEPS",):
         monkeypatch.setattr(f"tether.harness.{name}", 2)
-    for name in ("QUIET_NUDGE_EVERY", "EXPLORE_NUDGE_EVERY"):
+    for name in ("EXPLORE_NUDGE_EVERY",):
         monkeypatch.setattr(f"tether.harness.{name}", 1)
 
 
@@ -47,12 +47,6 @@ def _tool_rules(db: Path, needle: str) -> list[str]:
             "SELECT rule FROM turns WHERE role = 'tool' AND content LIKE ?", (f"%{needle}%",)
         ).fetchall()
     return [str(r[0]) for r in rows]
-
-
-async def test_quiet_nudge_turn_is_tagged(tmp_path: Path, tight_nudges: None) -> None:
-    db = await _run(tmp_path, [WRITE, "ls", "pwd", "ls -a", "pwd -P"])
-    rules = _tool_rules(db, "No file changes for")
-    assert rules and set(rules) == {"tell:quiet"}
 
 
 async def test_explore_nudge_turn_is_tagged(tmp_path: Path, tight_nudges: None) -> None:

@@ -213,26 +213,16 @@ def test_search_replace_block_tolerates_missing_final_marker(tether: Tether, cha
     assert (tether.ws / "a.txt").read_text() == "alpha\nBETA\n"
 
 
-def test_quiet_stretch_after_a_change_gets_one_done_nudge(tether: Tether, chaos) -> None:
-    chaos.script(
-        ("edit write a.txt", "x\n"),
-        *[f"edit view a.txt --lines 1:{i}" for i in range(1, 9)],
-        ("done", "ok"),
-    )
-    r = tether.run("nudge me", "--tools", "edit", "--max-steps", "12")
-    nudged = [o for o in tether.tool_outputs(r["id"]) if "[NUDGE] No file changes" in o]
-    assert len(nudged) == 1 and r["status"] == "COMPLETED"
-
-
-def test_quiet_stretch_nudge_repeats_while_the_model_keeps_reading(tether: Tether, chaos) -> None:
+def test_quiet_stretch_after_a_change_gets_no_done_nudge(tether: Tether, chaos) -> None:
+    """AD-20: the "call done" nudge after quiet steps was followed 2 of 23 times; it is gone."""
     chaos.script(
         ("edit write a.txt", "x\n"),
         *[f"bash echo {i}" for i in range(16)],
         ("done", "ok"),
     )
-    r = tether.run("repeat nudge", "--tools", "edit,bash", "--max-steps", "30")  # #132: steps 7, 15
-    nudged = [o for o in tether.tool_outputs(r["id"]) if "[NUDGE] No file changes for" in o]
-    assert len(nudged) == 2 and r["status"] == "COMPLETED"
+    r = tether.run("quiet", "--tools", "edit,bash", "--max-steps", "30")
+    assert not [o for o in tether.tool_outputs(r["id"]) if "[NUDGE] No file changes" in o]
+    assert r["status"] == "COMPLETED"
 
 
 def test_old_observations_fold_to_a_recallable_tombstone(tether: Tether, chaos) -> None:

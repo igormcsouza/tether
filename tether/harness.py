@@ -59,7 +59,6 @@ from tether.skills import Skill, SkillLoader, make_skill_tool
 from tether.store import (
     TELL_EXPLORE,
     TELL_GREEN,
-    TELL_QUIET,
     TELL_WRAPUP,
     SessionRecord,
     SQLiteStore,
@@ -184,10 +183,6 @@ def read_target(cmd: str) -> str | None:
     return None
 
 
-# Quiet nudge: completion hint after N consecutive read-only/verification steps following a
-# change, repeated every QUIET_NUDGE_EVERY quiet steps (#132)
-QUIET_NUDGE_STEPS = 6
-QUIET_NUDGE_EVERY = 8
 # Exploration nudge (#127): same hint when nothing was changed yet, first at 12 quiet steps,
 # then every 8 more while the model keeps only reading.
 EXPLORE_NUDGE_STEPS = 12
@@ -313,17 +308,9 @@ def spawn_detached_worker(db_path: Path, session_id: str) -> int:
 
 
 def quiet_nudge(changed: bool, quiet_run: int, can_edit: bool) -> tuple[str | None, str]:
-    """(notice id, text) after quiet steps: after a change, to finish (#74, #132); before any,
-    to make the edit or answer (#127). Every few more quiet steps it repeats; else (None, "")."""
-    if (
-        changed
-        and quiet_run >= QUIET_NUDGE_STEPS
-        and (quiet_run - QUIET_NUDGE_STEPS) % QUIET_NUDGE_EVERY == 0
-    ):
-        return TELL_QUIET, (
-            f"\n[NUDGE] No file changes for {quiet_run} steps. If the task is "
-            "complete call `done`; otherwise make your next edit."
-        )
+    """(notice id, text) after quiet steps before any change: make the edit or answer (#127),
+    repeated every few more quiet steps; else (None, ""). After a change there is none: the
+    "call done" one was followed 2 of 23 times (AD-20)."""
     if (
         not changed
         and quiet_run >= EXPLORE_NUDGE_STEPS

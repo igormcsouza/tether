@@ -571,21 +571,7 @@ async def test_cycle_history_resets_after_nudge(tmp_path: Path) -> None:
     assert run.events == ["ok"] * 5 + ["cycle_stall"] + ["ok"] * 5 + ["cycle_stall", "completed"]
 
 
-async def test_quiet_nudge_after_six_quiet_steps(tmp_path: Path) -> None:
-    # First command is a change (ping), then 8 quiet commands (bash cat)
-    # Nudge should appear on the 6th quiet command (bash cat f5)
-    cmds = ["ping a.com"] + [f"bash cat f{i}" for i in range(8)]
-    run = await _run_commands(tmp_path, cmds)
-
-    # Check that exactly one observation contains the nudge
-    observations = run.provider.store.list_observations(run.session.id)
-    nudge_obs = [o for o in observations.values() if "[NUDGE]" in o.raw_output]
-    assert len(nudge_obs) == 1, f"Expected exactly one nudge, got {len(nudge_obs)}"
-
-    # The nudge should be on the 6th quiet command (step 7: ping + 6 quiet = step 7)
-    # Observations are 1-indexed by step
-    assert nudge_obs[0].step == 7, f"Nudge at step {nudge_obs[0].step}, expected 7"
-
+def test_is_quiet() -> None:
     # Also verify is_quiet function directly
     from tether.harness import is_quiet
 
@@ -770,26 +756,13 @@ async def test_explore_nudge_is_off_after_a_change(
     assert not [o for o in obs.values() if "[NUDGE] No file changes in" in o.raw_output]
 
 
-async def test_quiet_nudge_repeats_while_the_model_keeps_verifying(tmp_path: Path) -> None:
-    # #132: change, then 22 distinct reads: hints at quiet steps 6, 14 and 22 (steps 7, 15, 23)
+async def test_no_done_nudge_after_quiet_steps_following_a_change(tmp_path: Path) -> None:
+    """AD-20: the "call done" nudge after quiet steps was followed 2 of 23 times; it is gone."""
     run = await _run_commands(
         tmp_path, ["ping a.com"] + [f"bash cat f{i}" for i in range(22)], max_steps=30
     )
     obs = run.provider.store.list_observations(run.session.id)
-    assert [o.step for o in obs.values() if "[NUDGE] No file changes for" in o.raw_output] == [
-        7,
-        15,
-        23,
-    ]
-
-
-async def test_quiet_nudge_restarts_after_the_next_change(tmp_path: Path) -> None:
-    cmds = ["ping a.com", *[f"bash cat f{i}" for i in range(6)], "ping b.com"]
-    cmds += [f"bash cat g{i}" for i in range(6)]
-    run = await _run_commands(tmp_path, cmds, max_steps=20)
-    obs = run.provider.store.list_observations(run.session.id)
-    nudges = [o.step for o in obs.values() if "[NUDGE] No file changes for" in o.raw_output]
-    assert nudges == [7, 14]
+    assert not [o for o in obs.values() if "[NUDGE] No file changes" in o.raw_output]
 
 
 async def test_no_steps_left_hint_for_tiny_budgets(tmp_path: Path) -> None:
