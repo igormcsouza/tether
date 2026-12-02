@@ -29,14 +29,17 @@ Tether implements the architectural principles from *"LLM-Native Applications as
 3. **First-Class AI Quality Attributes:** Every change must be evaluated against **Token Economy**, **KV-Cache Prefix Immutability**, **Self-Healing Probabilistic Execution**, and **Observability**.
 
 ### Philosophy Gate (every issue, PR and review is judged against this)
-Tether stays **lightweight, reliable, extensible, model-agnostic, easy to use, resourceful and a token saver**. A change that fails any line below is rejected or reworked, however useful it looks:
+Tether stays **lightweight, reliable, extensible, model-agnostic, easy to use, resourceful and a token saver**, and lets the model drive. A change that fails any line below is rejected or reworked, however useful it looks:
 1. **Lightweight:** no new heavy dependency (Rule 7); prefer stdlib and existing modules over new ones; no code for hypothetical needs.
-2. **Token saver:** no growth of the static prompt (< 150 tokens, Rule 1/4); new per-turn prompt content must be bounded and justified with a token-budget test.
+2. **Token saver:** no growth of the static prompt (< 150 tokens, Rule 1/4). Every per-turn addition (a note, a hint, a trace) has a character cap, fires only when its trigger is true, is justified with a token-budget test, and shows a measured gain; one that stops paying for itself is removed, not kept in case.
 3. **Reliable:** failures self-heal or fail loudly with an actionable message, never hang or crash silently; the deterministic envelope (loop, SQLite, sandbox, `done`) never relies on the LLM.
-4. **Extensible:** new behaviour comes through providers, skills, `@tool` or config, not hardcoded special cases in the harness core.
+4. **Extensible, no if/else hell:** new behaviour comes through providers, skills, `@tool`, config or an existing mechanism (normalizers, notes, gates, restore), not a hardcoded special case in the harness core. A fix is one general rule, never a branch for one model, one command, one exercise or one failure seen in a benchmark; it must hold on a task outside the benchmark that found it. Before adding a branch, extend the mechanism that already handles the case; a PR that adds a special case removes or merges another, or says in its body why it cannot.
 5. **Model-agnostic:** no behaviour tied to one vendor or model; small local models and frontier models take the same code path.
 6. **Easy to use:** zero-config defaults, short CLI/SDK surface, errors that say what to do next, docs in the same PR (5.4).
 7. **Resourceful:** reuse existing primitives (`act`, SQLite store, FTS5 recall) before adding a new one.
+8. **The model orchestrates, the harness informs and bounds:** the harness gives the model facts (test results, failing test source, what changed, what was restored) and keeps it safe and bounded (sandbox, step/token budgets, `done` gates); it does not plan for the model, pick its approach or police its style. Undoing or refusing a model's action is limited to safety (Rule 6), lost files (AD-51), a file it left unparsable (F5) and putting back its own best version (AD-21); quirk fixes (5.3) keep the command's intent; measured steering (refusing whole-file rewrites, nudge wording variants) cost passes or changed nothing (see Not adopted in `docs/architecture/decisions.md`).
+9. **Easy on small models:** one action primitive, plain one-line notices in one fixed form (`[TAG] what happened. what to do`), no new syntax, flags or protocols the model must learn; tolerate its quirks (5.3) instead of asking it to be precise. A feature `qwen3.5:9b` cannot use correctly without extra prompting is not a default.
+10. **Less is a feature:** deleting a mechanism that no longer measures a gain is a valid PR (with its `north star:` line); behaviour is judged by what the model does with it, not by how sensible it sounds.
 
 Reviewers and the Team Leader cite the failing line when they reject a change.
 
