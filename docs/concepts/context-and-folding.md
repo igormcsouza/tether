@@ -24,6 +24,8 @@ Everything the model ever saw is stored in full in a local SQLite database (`.te
 
 **3. Keep what the model is working on.** The latest read of each of the last eight files stays in full until that file changes or is read again. Re-reading a file that did not change tells the model so ("unchanged") instead of re-running it, and also lengthens the fold window for the rest of the session, up to eight turns.
 
+**4. Show only the latest version of a file the model wrote.** Small models often rewrite a whole file inside the shell command (`cat > a.py << 'EOF' ...`). Once the model writes that file whole again, the older write is shown with only the start of its body. Replayed on a full Polyglot run of `qwen3.5:9b`, this cut prompt tokens by 10-14% and left 13 outputs folded instead of 38, so the model keeps its test results longer instead of stale copies of its own code.
+
 **Nothing is lost.** The model can ask for any piece back with `mem recall obs_3`, or search everything it has seen with `mem search "database is locked"`. Behind that is SQLite full-text search with BM25 ranking: every output and every final answer is cut into paragraph-sized chunks of about 150 tokens and indexed, so a lookup takes a millisecond and returns only the relevant passages. The same index lets a parent agent ask a sub-agent's work a question without reading its transcript ([multi-agent](../guides/advanced/multi-agent.md)).
 
 ## What we learned by measuring

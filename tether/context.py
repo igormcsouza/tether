@@ -7,6 +7,7 @@ import os
 import re
 import shlex
 from collections import Counter
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -229,6 +230,46 @@ def restart_message(
     if check_cmd and not handback:
         lines.append(WRONG_GATE_ASK)
     return "\n".join(lines)[:RESTART_MAX_CHARS]
+
+
+# A whole-file write in a bash heredoc: `cat > p << 'EOF'`, `cat <<EOF > p`, `tee p <<EOF`
+_HEREDOC_WRITE = re.compile(
+    r"\A(?P<head>[^\n]*<<-?[ \t]*(['\"]?)(?P<tag>\w+)\2[^\n]*)\n(?P<body>.*)\n(?P=tag)[ \t]*\Z",
+    re.S,
+)
+_WRITE_TARGET = re.compile(r"(?:>|\btee)\s*([\w./-]+)")
+
+
+def _whole_write(cmd: str) -> str | None:
+    """Path a command writes whole (`edit write p`, a bash heredoc into `p`), else None."""
+    argv = _argv(cmd)
+    if argv[:2] == ["edit", "write"] and len(argv) > 2:
+        return argv[2]
+    m = _HEREDOC_WRITE.match(cmd.strip())
+    if not m or ">>" in m["head"] or "tee -a" in m["head"]:
+        return None
+    target = _WRITE_TARGET.search(m["head"])
+    return target.group(1) if target else None
+
+
+def _cap_superseded(turns: list[TurnRecord]) -> list[TurnRecord]:
+    """AD-63: an earlier heredoc write of a file written whole again later replays a prefix of
+    its body (like stdin, AD-16); the latest write of each file stays whole."""
+    latest: dict[str, int] = {}
+    for t in turns:
+        if t.role == "assistant" and t.tool_cmd and (path := _whole_write(t.tool_cmd)):
+            latest[os.path.normpath(path)] = t.id
+    out = []
+    for t in turns:
+        m = _HEREDOC_WRITE.match((t.tool_cmd or "").strip()) if t.role == "assistant" else None
+        path = _whole_write(t.tool_cmd or "") if m else None
+        if m and path and latest[os.path.normpath(path)] != t.id:
+            body = m["body"]
+            if len(body) > STDIN_REPLAY_CHARS:
+                cmd = f"{m['head']}\n{body[:STDIN_REPLAY_CHARS]}…\n{m['tag']}"
+                t = replace(t, tool_cmd=cmd)
+        out.append(t)
+    return out
 
 
 def _read_path(cmd: str) -> str | None:
@@ -503,6 +544,7 @@ class ContextAssembler:
         current_step: int,
     ) -> list[dict[str, Any]]:
         """Assemble the message array while preserving the static prefix and folding old outputs."""
+        turns = _cap_superseded(turns)
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": f"Goal: {goal}"},

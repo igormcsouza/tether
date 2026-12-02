@@ -6,6 +6,8 @@
 
 - `bash` no longer lists each passing test of verbose test output (`... ok`, `PASSED`); failures, tracebacks and the summary stay (AD-62). Those lines were 8-13% of what `qwen3.5:9b` read in a Polyglot run.
 
+- A file the model wrote whole in a shell heredoc (`cat > a.py << 'EOF'`) is replayed in full only until it writes that file whole again; older versions keep the first 400 chars (AD-63). On stored `qwen3.5:9b` Polyglot runs this cut prompt tokens by 10-14% and kept more test output unfolded.
+
 ### Fixed
 
 - After tether puts the best version back (`[RESTORED]`, or a restart that resets the files), the next `[regression]` note compares with that version instead of the run before it. 6 of 12 such notes in v0.3.13/14 Polyglot runs blamed the model's next change for a test the restored version already failed.
