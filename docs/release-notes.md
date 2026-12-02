@@ -1,6 +1,6 @@
 # Release Notes
 
-## Unreleased
+## v0.3.15 (2026-12-02)
 
 ### Changed
 
