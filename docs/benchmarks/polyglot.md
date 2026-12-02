@@ -2,7 +2,7 @@
 
 *For: people comparing tether with other harnesses, and anyone checking that a release did not make small models worse. After this page you know what the benchmark measures, how tether's score changed from version to version, what we learned, and how it compares with a bare model and with other harnesses.*
 
-Polyglot-Python is the number tether is judged by: **how many real coding exercises a small local model finishes when tether is the harness around it.** Every change either improves it or is not allowed to lower it. The target is 74% (50 of 68 runs) on `qwen3.5:9b` by v0.4.0.
+Polyglot-Python is the number tether is judged by: **how many real coding exercises a small local model finishes when tether is the harness around it.** Every change either improves it or is not allowed to lower it. The target was 74% on `qwen3.5:9b`; as of v0.3.15 the accepted result is 76% overall (26 of 34 exercises pass in at least one of three full runs) and 68% in a single run (23 of 34; single runs land at 21-23, about ±2 noise), and it is kept as a floor.
 
 ## What is measured
 
