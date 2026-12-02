@@ -11,7 +11,7 @@ from pathlib import Path
 
 from tests.conftest import FakeScriptedProvider
 from tether import ActionCall, Harness, ModelResponse
-from tether.harness import is_test_cmd
+from tether.repair import is_test_cmd
 from tether.sandbox import SandboxPolicy
 
 TEST = "python3 -m unittest -q m_checks"

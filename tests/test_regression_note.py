@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tests.conftest import FakeScriptedProvider
 from tether import ActionCall, Harness, ModelResponse
-from tether.harness import regression_note, run_outcome
+from tether.repair import regression_note, run_outcome
 from tether.sandbox import SandboxPolicy
 
 UNITTEST_OUT = """.F
