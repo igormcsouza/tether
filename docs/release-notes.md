@@ -1,5 +1,11 @@
 # Release Notes
 
+## Unreleased
+
+### Fixed
+
+- `tether stats` counted a `done` the model typed as text (`act("done", stdin=...)`) as not following the notice that asked for it; on stored Polyglot runs the "tests pass" notice read 22% followed instead of 56%. `tether stats --json` now has the `notices` key.
+
 ## v0.3.15 (2026-12-02)
 
 ### Changed

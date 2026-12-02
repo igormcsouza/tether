@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from tests.conftest import FakeScriptedProvider
-from tether import ActionCall, Harness, ModelResponse
+from tether import ActionCall, Harness, ModelResponse, api
 from tether.sandbox import SandboxPolicy
 from tether.store import SQLiteStore
 
@@ -92,3 +92,18 @@ def test_no_notices_section_without_fired_notices(tmp_path: Path) -> None:
     sid = store.create_session("fix bug").id
     store.add_turn(sid, 1, "assistant", "act", tool_cmd="ls")
     assert "notices followed" not in store.format_stats_report()
+
+
+def test_a_done_typed_as_text_counts_as_followed(tmp_path: Path) -> None:
+    """`act("done", stdin=...)` is stored as typed and unwrapped when it runs: its recorded
+    outcome, not its text, says the model called `done` (it was 24 of 110 vs 62 of 110)."""
+    store = SQLiteStore(tmp_path / "t.db")
+    sid = store.create_session("fix bug").id
+    for step, (cmd, event) in enumerate(
+        [('act("done", stdin="ok")', "completed"), ('done, stdin="x"', "gate_fail"), ("ls", "ok")],
+        start=1,
+    ):
+        store.add_turn(sid, step, "tool", "[NUDGE] x", rule="tell:green")
+        store.add_turn(sid, step, "assistant", "next", tool_cmd=cmd, event_type=event)
+    assert "tell:green: fired 3, followed 2 (67%)" in store.format_stats_report()
+    assert api.stats_dict(store)["notices"] == [{"id": "tell:green", "fired": 3, "followed": 2}]
