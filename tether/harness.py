@@ -15,6 +15,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from contextlib import suppress
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -83,7 +84,7 @@ from tether.unchanged import (
     revert_notes,
     unchanged_note,
 )
-from tether.workspace import Tracker
+from tether.workspace import Changes, Tracker
 from tether.worktree import commit_all, create_worktree, repo_root, run_setup
 
 
@@ -309,6 +310,167 @@ def spawn_detached_worker(db_path: Path, session_id: str) -> int:
             env=env,
         )
     return proc.pid
+
+
+def quiet_nudge(changed: bool, quiet_run: int, can_edit: bool) -> tuple[str | None, str]:
+    """(notice id, text) after quiet steps: after a change, to finish (#74, #132); before any,
+    to make the edit or answer (#127). Every few more quiet steps it repeats; else (None, "")."""
+    if (
+        changed
+        and quiet_run >= QUIET_NUDGE_STEPS
+        and (quiet_run - QUIET_NUDGE_STEPS) % QUIET_NUDGE_EVERY == 0
+    ):
+        return TELL_QUIET, (
+            f"\n[NUDGE] No file changes for {quiet_run} steps. If the task is "
+            "complete call `done`; otherwise make your next edit."
+        )
+    if (
+        not changed
+        and quiet_run >= EXPLORE_NUDGE_STEPS
+        and (quiet_run - EXPLORE_NUDGE_STEPS) % EXPLORE_NUDGE_EVERY == 0
+    ):
+        if can_edit:
+            return TELL_EXPLORE, (
+                f"\n[NUDGE] No file changes in {quiet_run} steps. Make your edit now, "
+                "or call `done` with what you found."
+            )
+        return TELL_EXPLORE, (
+            f"\n[NUDGE] {quiet_run} lookups and no answer yet. Call `done` with "
+            "what you found, or do one more lookup."
+        )
+    return None, ""
+
+
+def undo_damage(
+    cmd: str,
+    delta: Changes,
+    tracker: Tracker,
+    root: Path,
+    originals: dict[str, bytes],
+    created_here: set[str],
+    goal: str,
+) -> tuple[str, bool]:
+    """Put back what a command broke or lost; returns (notes, whether a file was reverted).
+
+    F5: a `.py` file it left unparsable gets its old bytes, first, so the auto-test and the
+    notes see the file as it was. AD-51 (#350): files that were here before the session and
+    that it deleted come back, unless the goal asks to delete, move or clean things up. The
+    write-backs are the harness's, not the model's: the tracker does not count them."""
+    prior = {rel: old for rel in delta.modified if (old := tracker.old(rel)) is not None}
+    broken = broken_by_command(cmd, prior, root)
+    for rel, old, _ in broken:
+        (root / rel).write_bytes(old)
+    tracker.refresh([rel for rel, _, _ in broken])
+    out = revert_notes(broken)
+    lost = [r for r in delta.deleted if r in originals and r not in created_here]
+    if lost and not ASKS_DELETE_RE.search(goal):
+        for rel in lost:
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_bytes(originals[rel])
+        tracker.refresh(lost)
+        out += restored_note(lost)
+    return out, bool(broken)
+
+
+@dataclass
+class StallGuard:
+    """Stalls (AD-21): an identical repeat, a 2- to 4-command cycle, `range_reads` reads of one
+    file in a row, a bare `echo` (AD-50). `check` classifies a command; `message` is the note a
+    stall gets instead of running it; `ran` records a command that ran."""
+
+    range_reads: int
+    last_sig: tuple[str, str | None] | None = None
+    history: list[tuple[str, str | None]] = field(default_factory=list)
+    read_file: str | None = None
+    read_run: int = 0
+    loop_run: int = 0
+    stalls: int = 0  # warnings since the last change
+    read_counts: Counter[str] = field(default_factory=Counter)
+
+    def forget_actions(self) -> None:
+        """New input (an inbox message, a restart): earlier commands are not repeats."""
+        self.last_sig = None
+        self.history.clear()
+
+    def start_over(self) -> None:
+        self.forget_actions()
+        self.read_counts.clear()
+        self.read_file, self.read_run, self.loop_run, self.stalls = None, 0, 0, 0
+
+    def check(self, cmd: str, stdin: str | None) -> tuple[str | None, list[str] | None, str | None]:
+        """(kind, cycle, read target): kind is loop, cycle, range, echo or None."""
+        sig = (cmd.strip(), stdin)
+        loop = sig == self.last_sig and not is_done_call(cmd)
+        cycle = None if loop or is_done_call(cmd) else detect_cycle([*self.history, sig])
+        target = read_target(cmd) if not (loop or cycle) else None
+        if target is None or target != self.read_file:
+            self.read_file, self.read_run = target, 0
+        self.read_run += 1 if target else 0
+        self.read_counts.update([target] if target else [])
+        if loop:
+            return "loop", None, target
+        if cycle:
+            return "cycle", cycle, target
+        if target and self.read_run >= self.range_reads:
+            return "range", None, target
+        return ("echo" if is_bare_echo(cmd) else None), None, target
+
+    def message(
+        self,
+        kind: str,
+        cmd: str,
+        cycle: list[str] | None,
+        target: str | None,
+        wrote: dict[str, None],
+    ) -> str:
+        """The note a skipped stall gets (loop, cycle, range)."""
+        if kind == "range":
+            self.read_run = max(0, self.range_reads - 2)  # repeat offenders: warn every 2nd
+            return (
+                f"[CYCLE DETECTED] {self.range_reads} reads of `{target}` in a row "
+                "without editing. Stop exploring: make your edit now (a whole-file "
+                '`edit write` is fine), or call `act("done", stdin="...")`.'
+            )
+        if kind == "cycle":
+            self.history.clear()
+            return (
+                f"[CYCLE DETECTED] You are repeating the commands "
+                f"{' -> '.join(f'`{c}`' for c in cycle or [])} "
+                "and the output/file may not have changed. Stop: re-read the last output, "
+                "change your approach (for example a different pattern or a whole-file "
+                'edit), or call `act("done", stdin="...")`.'
+            )
+        self.loop_run += 1
+        if wrote:
+            # collect task: "write the file the task asked for" after it was written
+            # sent qwen3.5:9b back to re-read it (0 of 6 replays called `done`, 3 of 6
+            # with the files named)
+            written = ", ".join(list(wrote)[-3:])
+            return (
+                f"[LOOP DETECTED] You just ran `{cmd.strip()}` again and its output is "
+                f"the same. You already wrote {written}. If that is what the task "
+                'asked for, finish now: act("done", stdin="<one-line summary>"). If '
+                "something is missing, change the file; reading it again changes "
+                "nothing."
+            )
+        if self.loop_run == 1:
+            return (
+                f"[LOOP DETECTED] You just ran `{cmd.strip()}` with identical input "
+                "in the previous step. Do not repeat it: use the output above, then "
+                "do what the task asked (write or edit the file) or call "
+                '`act("done", stdin="...")` to finish.'
+            )
+        return (
+            "[LOOP DETECTED] You already have this output above. Use it now: "
+            "write the file the task asked for or make the next edit, then call "
+            f'`act("done", stdin="...")`. Repeating `{cmd.strip()}` changes '
+            "nothing."
+        )
+
+    def ran(self, cmd: str, stdin: str | None) -> None:
+        self.last_sig = (cmd.strip(), stdin)
+        self.loop_run = 0
+        self.history.append(self.last_sig)
 
 
 class PipelineResumeError(ValueError):
@@ -1236,17 +1398,11 @@ class Harness:
 
         step_start = rec.step_count
         step_limit = rec.max_steps
-        last_action_sig: tuple[str, str | None] | None = None
-        action_history: list[tuple[str, str | None]] = []
         consecutive_verify_failures = 0
         warned_overflow = False
 
-        # Stall guard state: warnings since the last change, reads of one file in a row
-        stalls = 0
+        guard = StallGuard(range_reads=RANGE_STALL_READS)  # AD-21
         pointed: set[str] = set()
-        read_file: str | None = None
-        read_run = 0
-        loop_run = 0
 
         # Quiet nudge state
         changed = False
@@ -1259,7 +1415,6 @@ class Harness:
         # file written, thought "the task is complete" and still repeated its read (0-2 of 6
         # replays called `done` for 4 message variants); with no tools it wrote `done` 4 of 4
         answer_turn = False
-        read_counts: Counter[str] = Counter()
         restarts = 0
         originals: dict[str, bytes] = {}  # existing files as they were before the model wrote them
         created_here: set[str] = set()  # files this session made: they have no original
@@ -1347,12 +1502,12 @@ class Harness:
             """Stuck, however it showed (the same check failing after edits, or stalls the
             wrap-up did not end): restart from a described state, and once restarts are used
             up hand the task back to the caller (WAITING_INPUT) instead of burning steps."""
-            nonlocal restarts, last_action_sig, read_file, read_run, loop_run, stalls
+            nonlocal restarts
             handback = restarts if restarts >= MAX_RESTARTS else 0
             tried = describe_attempts(
                 list(modified_files(sandbox.workspace_root, rec.created_at)),
                 changes,
-                read_counts,
+                guard.read_counts,
                 check,
                 repair.fail_runs.get(check or "", 0),
             )
@@ -1399,10 +1554,7 @@ class Harness:
             restarts += 1
             repair.attempted = False
             repair.start_over()
-            read_counts.clear()
-            action_history.clear()
-            last_action_sig = None
-            read_file, read_run, loop_run, stalls = None, 0, 0, 0
+            guard.start_over()
             return None
 
         try:
@@ -1410,8 +1562,7 @@ class Harness:
                 # 1. Poll SQLite inbox before each reasoning step
                 inbox_msgs = self.store.consume_inbox(session_id)
                 if inbox_msgs:
-                    last_action_sig = None
-                    action_history.clear()
+                    guard.forget_actions()
                 for imsg in inbox_msgs:
                     self.store.add_turn(
                         session_id=session_id,
@@ -1555,22 +1706,8 @@ class Harness:
                 empty_streak = 0
                 cmd = normalize_cmd(resp.action.cmd)
                 stdin = resp.action.stdin
-                action_sig = (cmd.strip(), stdin)
-                is_loop_stall = action_sig == last_action_sig and not is_done_call(cmd)
-                cycle = (
-                    None
-                    if is_loop_stall or is_done_call(cmd)
-                    else detect_cycle([*action_history, action_sig])
-                )
-
-                target = read_target(cmd) if not (is_loop_stall or cycle) else None
-                if target is None or target != read_file:
-                    read_file, read_run = target, 0
-                read_run += 1 if target else 0
-                read_counts.update([target] if target else [])
-                range_stall = bool(target) and read_run >= RANGE_STALL_READS
-                # AD-50: a bare echo runs, but counts as a stall like a repeat
-                echo_only = is_bare_echo(cmd) and not (is_loop_stall or cycle or range_stall)
+                stall, cycle, target = guard.check(cmd, stdin)
+                echo_only = stall == "echo"  # AD-50: a bare echo runs, but counts as a stall
 
                 assistant_turn_id = self.store.add_turn(
                     session_id=session_id,
@@ -1585,16 +1722,16 @@ class Harness:
                     duration_ms=llm_duration_ms,
                     event_type=(
                         "loop_stall"
-                        if is_loop_stall or echo_only
+                        if stall in ("loop", "echo")
                         else "cycle_stall"
-                        if cycle or range_stall
+                        if stall
                         else "ok"
                     ),
                 )
 
-                if is_loop_stall or cycle or range_stall or echo_only:
-                    stalls += 1
-                    if stalls >= STALL_ABORT:
+                if stall:
+                    guard.stalls += 1
+                    if guard.stalls >= STALL_ABORT:
                         # A model that fixed the task and then only repeats its check has
                         # finished: if every verify gate passes after a change, say so (#163)
                         finished = await self._finished_by_harness(
@@ -1603,7 +1740,7 @@ class Harness:
                         if not finished and not wrapped_up:
                             # Work that keeps re-reading (a review, a plan, a file it already
                             # wrote) gets one more turn to deliver instead of ending empty
-                            wrapped_up, stalls = True, STALL_ABORT - 1
+                            wrapped_up, guard.stalls = True, STALL_ABORT - 1
                             answer_turn = bool(changed)
                             self.store.add_turn(
                                 session_id=session_id,
@@ -1631,73 +1768,15 @@ class Harness:
                         if (handed := await get_unstuck(step, None, None)) is not None:
                             return handed
                         continue
-                if range_stall:
-                    read_run = max(0, RANGE_STALL_READS - 2)  # repeat offenders: warn every 2nd
+                if stall and stall != "echo":
                     self.store.add_turn(
                         session_id=session_id,
                         step=step,
                         role="tool",
-                        content=(
-                            f"[CYCLE DETECTED] {RANGE_STALL_READS} reads of `{target}` in a row "
-                            "without editing. Stop exploring: make your edit now (a whole-file "
-                            '`edit write` is fine), or call `act("done", stdin="...")`.'
-                        ),
+                        content=guard.message(stall, cmd, cycle, target, wrote),
                     )
                     continue
-                if is_loop_stall:
-                    loop_run += 1
-                    if wrote:
-                        # collect task: "write the file the task asked for" after it was written
-                        # sent qwen3.5:9b back to re-read it (0 of 6 replays called `done`, 3 of 6
-                        # with the files named)
-                        written = ", ".join(list(wrote)[-3:])
-                        stall_msg = (
-                            f"[LOOP DETECTED] You just ran `{cmd.strip()}` again and its output is "
-                            f"the same. You already wrote {written}. If that is what the task "
-                            'asked for, finish now: act("done", stdin="<one-line summary>"). If '
-                            "something is missing, change the file; reading it again changes "
-                            "nothing."
-                        )
-                    elif loop_run == 1:
-                        stall_msg = (
-                            f"[LOOP DETECTED] You just ran `{cmd.strip()}` with identical input "
-                            "in the previous step. Do not repeat it: use the output above, then "
-                            "do what the task asked (write or edit the file) or call "
-                            '`act("done", stdin="...")` to finish.'
-                        )
-                    else:
-                        stall_msg = (
-                            "[LOOP DETECTED] You already have this output above. Use it now: "
-                            "write the file the task asked for or make the next edit, then call "
-                            f'`act("done", stdin="...")`. Repeating `{cmd.strip()}` changes '
-                            "nothing."
-                        )
-                    self.store.add_turn(
-                        session_id=session_id,
-                        step=step,
-                        role="tool",
-                        content=stall_msg,
-                    )
-                    continue
-                if cycle:
-                    action_history.clear()
-                    cycle_msg = (
-                        f"[CYCLE DETECTED] You are repeating the commands "
-                        f"{' -> '.join(f'`{c}`' for c in cycle)} "
-                        "and the output/file may not have changed. Stop: re-read the last output, "
-                        "change your approach (for example a different pattern or a whole-file "
-                        'edit), or call `act("done", stdin="...")`.'
-                    )
-                    self.store.add_turn(
-                        session_id=session_id,
-                        step=step,
-                        role="tool",
-                        content=cycle_msg,
-                    )
-                    continue
-                last_action_sig = action_sig
-                loop_run = 0
-                action_history.append(action_sig)
+                guard.ran(cmd, stdin)
 
                 # #199: a repeated read of an unchanged live file is answered with a pointer, once
                 live_obs = live_read_obs(cmd, turns, observations, str(sandbox.workspace_root))
@@ -1942,7 +2021,7 @@ class Harness:
                     changes.append(cmd)
                     wrote.update(dict.fromkeys((*delta.created, *delta.modified)))
                     quiet_run = 0
-                    stalls = 0
+                    guard.stalls = 0
                     repair.on_change()
 
                 # the first change to a file that was there before the session keeps its bytes;
@@ -1961,27 +2040,11 @@ class Harness:
 
                 out = dispatch.output
                 tells: list[str] = []  # ids of the notices this turn carries (H3)
-                # F5: a command that left a Python file unparsable is undone first, so the
-                # auto-test and the notes below see the file as it was before the command
                 root = Path(sandbox.workspace_root)
-                prior = {
-                    rel: old for rel in delta.modified if (old := tracker.old(rel)) is not None
-                }
-                broken = broken_by_command(cmd, prior, root)
-                for rel, old, _ in broken:
-                    (root / rel).write_bytes(old)
-                # the write-back is the harness's, not the model's: the next step must not count it
-                tracker.refresh([rel for rel, _, _ in broken])
-                out += revert_notes(broken)
-                # #350: files that were here before the session and that this command deleted
-                # come back, unless the goal asks to delete, move or clean things up
-                lost = [r for r in delta.deleted if r in originals and r not in created_here]
-                if lost and not ASKS_DELETE_RE.search(rec.goal or ""):
-                    for rel in lost:
-                        (root / rel).parent.mkdir(parents=True, exist_ok=True)
-                        (root / rel).write_bytes(originals[rel])
-                    tracker.refresh(lost)
-                    out += restored_note(lost)
+                undone, broken = undo_damage(
+                    cmd, delta, tracker, root, originals, created_here, rec.goal or ""
+                )
+                out += undone
                 code_changed = any(
                     not _is_test_file(rel) for rel in (*delta.created, *delta.modified)
                 )
@@ -2023,34 +2086,10 @@ class Harness:
                 ):
                     tells.append(TELL_GREEN)
                     out += green
-                # Nudge after QUIET_NUDGE_STEPS quiet steps following a change, then every
-                # QUIET_NUDGE_EVERY more while the model keeps only reading or verifying
-                if (
-                    changed
-                    and quiet_run >= QUIET_NUDGE_STEPS
-                    and (quiet_run - QUIET_NUDGE_STEPS) % QUIET_NUDGE_EVERY == 0
-                ):
-                    tells.append(TELL_QUIET)
-                    out += (
-                        f"\n[NUDGE] No file changes for {quiet_run} steps. If the task is "
-                        "complete call `done`; otherwise make your next edit."
-                    )
-                elif (
-                    not changed
-                    and quiet_run >= EXPLORE_NUDGE_STEPS
-                    and (quiet_run - EXPLORE_NUDGE_STEPS) % EXPLORE_NUDGE_EVERY == 0
-                ):
-                    tells.append(TELL_EXPLORE)
-                    if can_edit:
-                        out += (
-                            f"\n[NUDGE] No file changes in {quiet_run} steps. Make your edit now, "
-                            "or call `done` with what you found."
-                        )
-                    else:
-                        out += (
-                            f"\n[NUDGE] {quiet_run} lookups and no answer yet. Call `done` with "
-                            "what you found, or do one more lookup."
-                        )
+                tell, nudge = quiet_nudge(changed, quiet_run, can_edit)
+                if tell:
+                    tells.append(tell)
+                    out += nudge
 
                 # The same check failed again after another edit (counted once per edit between)
                 restored, red, check = repair.strike(tcmd, tout, reset_originals)
