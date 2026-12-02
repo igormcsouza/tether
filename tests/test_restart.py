@@ -16,7 +16,7 @@ from tether.context import (
     modified_files,
     restart_message,
 )
-from tether.harness import failing_count
+from tether.repair import failing_count
 from tether.sandbox import SandboxPolicy
 from tether.store import TurnRecord
 

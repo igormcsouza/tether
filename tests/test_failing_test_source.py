@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tests.conftest import FakeScriptedProvider
 from tether import ActionCall, Harness, ModelResponse
-from tether.harness import failing_test_source
+from tether.repair import failing_test_source
 from tether.sandbox import SandboxPolicy
 
 BOOK_TEST = """import unittest

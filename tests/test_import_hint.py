@@ -6,7 +6,7 @@ from pathlib import Path
 
 from tests.conftest import FakeScriptedProvider
 from tether import ActionCall, Harness, ModelResponse
-from tether.harness import import_hint
+from tether.repair import import_hint
 from tether.sandbox import SandboxPolicy
 
 GO = """import os

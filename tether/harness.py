@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-import ast
 import asyncio
 import dataclasses
 import inspect
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
@@ -43,6 +41,10 @@ from tether.pipeline import Pipeline, load_pipeline, parse_pipeline_yaml, render
 from tether.providers import ModelProvider, resolve_provider
 from tether.providers.base import ModelResponse, ProviderError
 from tether.providers.declarative import load_declared
+from tether.repair import (
+    RepairLoop,
+    tests_green,
+)
 from tether.sandbox import (
     ApprovalNeeded,
     SandboxPolicy,
@@ -73,7 +75,7 @@ from tether.tools import (
     make_mem_tool,
     make_web_tool,
 )
-from tether.trace import NEAR_PASS, failing_test_id, runtime_trace, smallest_failing
+from tether.trace import runtime_trace, smallest_failing
 from tether.unchanged import (
     ASKS_DELETE_RE,
     broken_by_command,
@@ -203,205 +205,6 @@ _AWK_WRITES = re.compile(
 )
 _PY = ("python", "python3")
 _PY_TESTS = (["-m", "unittest"], ["-m", "pytest"], ["-m", "doctest"])
-
-
-_TEST_CMD = re.compile(
-    r"\b(pytest|unittest|go test|cargo test|npm (?:run )?test|make test|jest|mocha)\b"
-)
-_QUOTED = re.compile(r"'[^']*'|\"(?:\\.|[^\"\\])*\"")
-
-
-def is_test_cmd(cmd: str) -> bool:
-    """A test-runner call. Words inside quotes or a heredoc body (a `python -c` probe that imports
-    `unittest.mock`) are not the runner."""
-    return bool(_TEST_CMD.search(_QUOTED.sub("''", cmd).split("\n", 1)[0]))
-
-
-_TESTS_RED = re.compile(r"\[exit [1-9]\d*\]|\b(FAILED|FAIL|Error|Traceback)\b|\bfailed\b")
-_TESTS_GREEN = re.compile(r"^OK\b|\b\d+ passed\b|^ok\s", re.M)
-
-
-def tests_green(cmd: str, out: str) -> bool:
-    """True when `cmd` is a test runner whose output reports success (#177)."""
-    return bool(is_test_cmd(cmd) and _TESTS_GREEN.search(out) and not _TESTS_RED.search(out))
-
-
-_TRACE_FRAME = re.compile(r'File "([^"]+)", line (\d+), in (\w+)')
-
-
-def failing_test_source(out: str, root: Path) -> str:
-    """Source of the failing test functions named in a traceback, inside `root` (#173)."""
-    base = root.resolve()
-    seen: set[tuple[str, str]] = set()
-    parts: list[str] = []
-    for raw, line_s, name in _TRACE_FRAME.findall(out):
-        if not name.startswith("test") or not raw.endswith(".py"):
-            continue
-        path = Path(raw) if Path(raw).is_absolute() else root / raw
-        resolved = path.resolve()
-        if not resolved.is_relative_to(base) or (str(resolved), name) in seen:
-            continue
-        seen.add((str(resolved), name))
-        try:
-            text = resolved.read_text(encoding="utf-8")
-            tree = ast.parse(text)
-        except (OSError, SyntaxError, ValueError):
-            continue
-        lines = text.splitlines()
-        line = int(line_s)
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
-                continue
-            end = node.end_lineno or node.lineno
-            if node.name != name or not node.lineno <= line <= end:
-                continue
-            if lines[node.lineno - 1].strip() in out:
-                break
-            body = "\n".join(lines[node.lineno - 1 : end])[:600]
-            part = f"# {resolved.relative_to(base).as_posix()}:{node.lineno}\n{body}"
-            if len(parts) < 3 and len("\n".join([*parts, part])) <= 1475:
-                parts.append(part)
-            break
-    if not parts:
-        return ""
-    return "\n[failing test source]\n" + "\n".join(parts)
-
-
-_MISSING_NAME = re.compile(
-    r"cannot import name '(?P<n1>\w+)' from '(?P<m1>[\w.]+)'"
-    r"|module '(?P<m2>[\w.]+)' has no attribute '(?P<n2>\w+)'"
-)
-
-
-def import_hint(out: str, root: Path) -> str:
-    """Where a name an import cannot find is really defined in a workspace module (AD-52).
-
-    qwen put constants inside a class, the tests imported them from the module, and it spent
-    25 steps unable to see why (go-counting, full run b3f7d9d).
-    """
-    hit = _MISSING_NAME.search(out)
-    if not hit:
-        return ""
-    name = hit["n1"] or hit["n2"]
-    module = hit["m1"] or hit["m2"]
-    path = (root / (module.replace(".", "/") + ".py")).resolve()
-    if not path.is_relative_to(root.resolve()):
-        return ""
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-    except (OSError, SyntaxError, ValueError):
-        return ""
-    rel = path.relative_to(root.resolve()).as_posix()
-    if any(_defines(node, name) for node in tree.body):
-        return ""  # defined at the top: a stale cache or a circular import, not this note's job
-    for scope in ast.walk(tree):
-        if isinstance(scope, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-            if any(_defines(node, name) for node in scope.body):
-                kind = "class" if isinstance(scope, ast.ClassDef) else "def"
-                return (
-                    f"\n[hint] `{name}` is defined inside `{kind} {scope.name}` in {rel}, not at "
-                    f"module level, so importing it from `{module}` fails. Define it at the top "
-                    "level of the file."
-                )
-    return f"\n[hint] {rel} defines no top-level `{name}`; the importing code needs one."
-
-
-_NO_MODULE = re.compile(r"No module named '(?P<m>[\w.]+)'")
-_NO_PIP = re.compile(
-    r"pip3?: command not found|No module named pip\b|externally-managed-environment"
-    r"|ensurepip is disabled"
-)
-# import name -> package name, for the common cases where they differ
-_PACKAGE_OF = {
-    "yaml": "pyyaml", "cv2": "opencv-python", "PIL": "pillow", "bs4": "beautifulsoup4",
-    "sklearn": "scikit-learn", "dateutil": "python-dateutil", "dotenv": "python-dotenv",
-}  # fmt: skip
-
-
-def install_hint(out: str, root: Path, shown: set[str]) -> str:
-    """How to install a missing package without root: a workspace venv (once per package).
-
-    pip task: the system Python had no pip and refused `ensurepip`, and qwen3.5:9b spent 13 steps
-    on `pip`, `python3 -m pip`, `apt-get` and `ensurepip` before it found `uv venv`.
-    """
-    hit = _NO_MODULE.search(out)
-    module = hit["m"].split(".")[0] if hit else ""
-    if module and ((root / module).is_dir() or (root / f"{module}.py").is_file()):
-        return ""  # a workspace module: an import path problem, not a missing package
-    if not module and not _NO_PIP.search(out):
-        return ""
-    key = module or "<pip>"
-    if key in shown:
-        return ""
-    shown.add(key)
-    pkg = _PACKAGE_OF.get(module, module) or "<package>"
-    venv = (
-        f"`uv venv && uv pip install {pkg}`"
-        if shutil.which("uv")
-        else f"`python3 -m venv .venv && .venv/bin/pip install {pkg}`"
-    )
-    what = f"`{module}` is not installed" if module else "pip is not available here"
-    return (
-        f"\n[hint] {what}. Install it in a workspace venv, no root needed: {venv}, "
-        "then run `.venv/bin/python`."
-    )
-
-
-def _defines(node: ast.stmt, name: str) -> bool:
-    if isinstance(node, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
-        return node.name == name
-    if isinstance(node, ast.Assign | ast.AnnAssign | ast.AugAssign):
-        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
-        return any(isinstance(n, ast.Name) and n.id == name for t in targets for n in ast.walk(t))
-    if isinstance(node, ast.Import | ast.ImportFrom):
-        return any((a.asname or a.name.split(".")[0]) == name for a in node.names)
-    return False
-
-
-_UNITTEST_RAN = re.compile(r"Ran (\d+) tests?")
-_UNITTEST_FAIL = re.compile(r"^(?:FAIL|ERROR): (\w+) \(", re.M)
-_PYTEST_COUNT = re.compile(r"(\d+) (?:passed|failed|errors?)\b")
-_UNITTEST_SUMMARY = re.compile(r"^FAILED \(([^)]*)\)", re.M)
-_PYTEST_FAIL = re.compile(r"^(?:FAILED|ERROR) \S*::(\w+)", re.M)
-
-
-def run_outcome(out: str) -> tuple[int, frozenset[str]] | None:
-    """Tests run and failing test names from a unittest or pytest summary, else None (#173)."""
-    if ran := _UNITTEST_RAN.search(out):
-        return int(ran.group(1)), frozenset(_UNITTEST_FAIL.findall(out))
-    counts = _PYTEST_COUNT.findall(out)
-    if not counts:
-        return None
-    return sum(map(int, counts)), frozenset(_PYTEST_FAIL.findall(out))
-
-
-def failing_count(out: str, names: frozenset[str]) -> int:
-    """Failing tests by the summary line (`FAILED (failures=1, errors=2)`, `3 failed`), so a run cut
-    by `head` that names only a few still counts them all; at least `len(names)`."""
-    if summary := _UNITTEST_SUMMARY.search(out):
-        counts = re.findall(r"(?:failures|errors)=(\d+)", summary.group(1))
-    else:
-        counts = re.findall(r"(\d+) (?:failed|errors?)\b", out)
-    return max(len(names), sum(map(int, counts)))
-
-
-def regression_note(before: tuple[int, frozenset[str]], after: tuple[int, frozenset[str]]) -> str:
-    """Note naming the tests the last change broke, when both runs are comparable (#173)."""
-    if before[0] != after[0] or not (broke := sorted(after[1] - before[1])):
-        return ""
-    fixed = sorted(before[1] - after[1])
-
-    def listed(names: list[str]) -> str:
-        more = f" (+{len(names) - 5} more)" if len(names) > 5 else ""
-        return ", ".join(names[:5]) + more
-
-    note = (
-        f"\n[regression] Your last change broke {len(broke)} test(s) that passed before: "
-        f"{listed(broke)}"
-    )
-    if fixed:
-        note += f"; now passing: {listed(fixed)}"
-    return (note + ". Keep what worked.")[:400]
 
 
 _NOISE = re.compile(r"&>\s*/dev/null|\d?>>?\s*/dev/null|\d>&\d")
@@ -1449,22 +1252,13 @@ class Harness:
         changed = False
         changes: list[str] = []
         wrote: dict[str, None] = {}  # files the session created or changed, in order
-        green_cmd: str | None = None  # last passing test run, cleared by any later change
-        green_nudged = False
         empty_streak = 0  # consecutive empty model replies (#135)
-        last_run: tuple[int, frozenset[str]] | None = None  # outcome of the last test run
-        edited_since_run = False  # a change since the last test run
-        traced: set[frozenset[str]] = set()  # failing sets already shown with a runtime trace
-        last_test: str | None = None  # last test command, re-run by the harness after each edit
-        test_size = 0  # most tests one run of a test command reported (AD-60)
+        repair = RepairLoop()  # test runs and the notes built from them (#173)
         wrapped_up = False  # one last "finish now" turn before a stall ends the session
         # AD-56: the turn after a wrap-up that follows a change is answer-only. qwen3.5:9b, its
         # file written, thought "the task is complete" and still repeated its read (0-2 of 6
         # replays called `done` for 4 message variants); with no tools it wrote `done` 4 of 4
         answer_turn = False
-        # Restart state: failing check runs per command (counted once per edit in between)
-        fail_runs: dict[str, int] = {}
-        stale: set[str] = set()
         read_counts: Counter[str] = Counter()
         restarts = 0
         originals: dict[str, bytes] = {}  # existing files as they were before the model wrote them
@@ -1472,19 +1266,9 @@ class Harness:
         # H2: the files before and after each command say what it changed, not its text
         tracker = Tracker(sandbox.workspace_root, ignore=str(self.store.db_path))
         tracker.scan()
-        # the run that failed fewest tests while passing most, and those files as they were then
-        best: tuple[int, frozenset[str], dict[str, bytes]] | None = None
-        # AD-59: fewest failing tests since the session start or the last restart or restore; a
-        # red run that beats it is progress, not a strike toward a restart
-        attempt_low: int | None = None
-        attempt_size = 0  # tests in the largest run the low count was taken over
-        # AD-21: a red check run counts only once the model has changed a non-test file since
-        # the session started or the last restart (a run on the untouched starting files does not)
-        attempted = False
         quiet_run = 0
         # A session with neither bash nor edit can only look things up: its nudges say so
         can_edit = "bash" in mux.tool_names or "edit" in mux.tool_names
-        install_hinted: set[str] = set()  # packages the install hint named (once each)
         last_reply = ""  # the model's last plain-text answer, never confirmed with `done`
 
         def reply_note() -> str:
@@ -1563,21 +1347,21 @@ class Harness:
             """Stuck, however it showed (the same check failing after edits, or stalls the
             wrap-up did not end): restart from a described state, and once restarts are used
             up hand the task back to the caller (WAITING_INPUT) instead of burning steps."""
-            nonlocal restarts, last_action_sig, read_file, read_run, loop_run, stalls, attempted
-            nonlocal attempt_low, attempt_size, last_run
+            nonlocal restarts, last_action_sig, read_file, read_run, loop_run, stalls
             handback = restarts if restarts >= MAX_RESTARTS else 0
             tried = describe_attempts(
                 list(modified_files(sandbox.workspace_root, rec.created_at)),
                 changes,
                 read_counts,
                 check,
-                fail_runs.get(check or "", 0),
+                repair.fail_runs.get(check or "", 0),
             )
             # #173: the same check kept failing: set the attempt aside and go back to the best
             # version so far (AD-21), or to the files as they were when there is none. A fresh
             # start (Olausson et al., ICLR 2024) beats repairing a wrong one on weak models; a
             # best version beats a fresh start more often. Files the model created stay as they
             # are. (A near pass never gets here: it goes back to its best version in place.)
+            best = repair.best
             target = {**originals, **best[2]} if best else originals
             fresh = sorted(reset_originals(target)) if check and not handback else []
             text = restart_message(
@@ -1589,12 +1373,16 @@ class Harness:
                 handback=handback,
                 fresh=fresh,
                 failing=(
-                    sorted(best[1])[:5] if best else sorted(last_run[1])[:5] if last_run else None
+                    sorted(best[1])[:5]
+                    if best
+                    else sorted(repair.last_run[1])[:5]
+                    if repair.last_run
+                    else None
                 ),
                 best_failed=best[0] if best and fresh else None,
             )
             if fresh:  # the next [regression] note compares with the files now in place
-                last_run = (last_run[0], best[1]) if best and last_run else None
+                repair.compare_with_best()
             if handback:
                 answer = await final_answer(step)
                 text = _with_answer(answer, text) if answer else text + reply_note()
@@ -1609,10 +1397,8 @@ class Harness:
                 session_id=session_id, step=step, role="user", content=text, event_type="restart"
             )
             restarts += 1
-            attempted = False
-            attempt_low, attempt_size = None, 0
-            fail_runs.clear()
-            stale.clear()
+            repair.attempted = False
+            repair.start_over()
             read_counts.clear()
             action_history.clear()
             last_action_sig = None
@@ -1812,7 +1598,7 @@ class Harness:
                         # A model that fixed the task and then only repeats its check has
                         # finished: if every verify gate passes after a change, say so (#163)
                         finished = await self._finished_by_harness(
-                            sandbox, verify_commands, green_cmd, changed
+                            sandbox, verify_commands, repair.green_cmd, changed
                         )
                         if not finished and not wrapped_up:
                             # Work that keeps re-reading (a review, a plan, a file it already
@@ -2144,7 +1930,9 @@ class Harness:
                         p not in delta.revisited for p in (*delta.created, *delta.modified)
                     )
                 if any(not _is_test_file(rel) for rel in (*delta.created, *delta.modified)):
-                    attempted = True  # AD-21: code changed, so a red run after it is an attempt
+                    repair.attempted = (
+                        True  # AD-21: code changed, so a red run after it is an attempt
+                    )
                 if was_refused and not is_quiet(cmd):
                     pass  # refused: nothing ran, so neither a quiet step nor a change (#318)
                 elif not made:
@@ -2155,10 +1943,7 @@ class Harness:
                     wrote.update(dict.fromkeys((*delta.created, *delta.modified)))
                     quiet_run = 0
                     stalls = 0
-                    green_cmd = None
-                    green_nudged = False
-                    stale.update(fail_runs)
-                    edited_since_run = True
+                    repair.on_change()
 
                 # the first change to a file that was there before the session keeps its bytes;
                 # a file this session creates has none (NULL)
@@ -2197,61 +1982,31 @@ class Harness:
                         (root / rel).write_bytes(originals[rel])
                     tracker.refresh(lost)
                     out += restored_note(lost)
-                tcmd, tout = cmd, dispatch.output  # the test run this step, if any
-                progressed = False  # this step's test run failed fewer tests than any before
-                if is_test_cmd(cmd) and is_quiet(cmd):
-                    # AD-60: a run of fewer tests (one test picked out) is the model's probe, not
-                    # the suite: the auto-test keeps re-running the broadest command
-                    ran = run_outcome(dispatch.output)
-                    if last_test is None or ran is None or ran[0] >= test_size:
-                        last_test = cmd.strip()
-                    test_size = max(test_size, ran[0] if ran else 0)
-                elif (
-                    last_test
-                    and any(not _is_test_file(rel) for rel in (*delta.created, *delta.modified))
-                    and not dispatch.is_error
-                ):
-                    # #173 (Aider's auto-test): run the tests after each edit, so a weak model
-                    # never types a second version blind (each rewrite costs it 30-100 s)
-                    tcmd, tout = last_test, (await mux.execute(last_test)).output
-                    out += f"\n[auto-test] `{last_test}` after your edit:\n{tout}"
-                if is_test_cmd(tcmd) and _TESTS_RED.search(tout) and not tests_green(tcmd, tout):
-                    out += failing_test_source(tout, Path(sandbox.workspace_root))
-                out += import_hint(tout, Path(sandbox.workspace_root))  # AD-52
-                if "bash" in mux.tool_names:
-                    out += install_hint(tout, Path(sandbox.workspace_root), install_hinted)
-                if is_test_cmd(tcmd) and (outcome := run_outcome(tout)):
-                    if last_run:
-                        out += regression_note(last_run, outcome)
-                    # #173: after a change the same tests fail again, or only a few still fail:
-                    # show what the code did at runtime
-                    same = last_run is not None and outcome[1] and outcome[1] == last_run[1]
-                    n_failed = failing_count(tout, outcome[1])
-                    near = 0 < n_failed <= NEAR_PASS
-                    test_id = failing_test_id(tout)
-                    if (same or near) and edited_since_run and outcome[1] not in traced and test_id:
-                        traced.add(outcome[1])
-                        root = Path(sandbox.workspace_root)
-                        smallest = smallest_failing(test_id, outcome[1], root)
-                        out += await runtime_trace(sandbox, smallest)
-                    last_run = outcome
-                    edited_since_run = False
-                    if attempted and n_failed and outcome[0] >= attempt_size:
-                        # AD-59: only runs of the whole suite compare; a run of more tests than
-                        # before (an import error ran 1) makes the earlier low count no measure
-                        if outcome[0] > attempt_size and attempt_low is not None:
-                            attempt_low = NO_COUNT
-                        attempt_size = outcome[0]
-                        progressed = attempt_low is not None and n_failed < attempt_low
-                        attempt_low = min(n_failed, attempt_low or n_failed)
-                    if outcome[0] > 2 * n_failed and (best is None or n_failed < best[0]):
-                        root = Path(sandbox.workspace_root)
-                        files = {
-                            rel: (root / rel).read_bytes()
-                            for rel in originals
-                            if (root / rel).is_file()
-                        }
-                        best = (n_failed, outcome[1], files)
+                code_changed = any(
+                    not _is_test_file(rel) for rel in (*delta.created, *delta.modified)
+                )
+
+                async def run_tests(command: str) -> str:
+                    return (await mux.execute(command)).output
+
+                async def trace_smallest(test_id: str, failing: frozenset[str]) -> str:
+                    root_dir = Path(sandbox.workspace_root)
+                    smallest = smallest_failing(test_id, failing, root_dir)
+                    return await runtime_trace(sandbox, smallest)
+
+                notes, tcmd, tout = await repair.after_command(
+                    cmd,
+                    dispatch.output,
+                    is_error=dispatch.is_error,
+                    quiet=is_quiet(cmd),
+                    code_changed=code_changed,
+                    root=root,
+                    originals=originals,
+                    bash="bash" in mux.tool_names,
+                    run=run_tests,
+                    trace=trace_smallest,
+                )
+                out += notes
                 # a reverted file is the old code again: no "unchanged" note about it
                 if not (broken or delta.created or delta.deleted or dispatch.is_error):
                     kept = {
@@ -2263,22 +2018,11 @@ class Harness:
                         out += unchanged_note(kept, root)
                 if echo_only:
                     out += ECHO_NUDGE
-                ran_now = run_outcome(tout) if is_test_cmd(tcmd) else None
-                # AD-60: a green run of fewer tests than the suite (not the suite's own command
-                # run again) is not the task done
-                narrow = bool(ran_now and ran_now[0] < test_size and tcmd.strip() != last_test)
-                if changed and not dispatch.is_error and tests_green(tcmd, tout) and not narrow:
-                    # only a run the model asked for is its own gate: an auto-test after a
-                    # later change must not re-arm the harness's "finished" verdict
-                    if tcmd == cmd:
-                        green_cmd = tcmd
-                    if not green_nudged:
-                        tells.append(TELL_GREEN)
-                        out += (
-                            "\n[NUDGE] Tests pass after your last change. If the task is complete "
-                            'call `act("done", stdin="...")` now.'
-                        )
-                        green_nudged = True
+                if green := repair.green_note(
+                    cmd, tcmd, tout, changed=changed, is_error=dispatch.is_error
+                ):
+                    tells.append(TELL_GREEN)
+                    out += green
                 # Nudge after QUIET_NUDGE_STEPS quiet steps following a change, then every
                 # QUIET_NUDGE_EVERY more while the model keeps only reading or verifying
                 if (
@@ -2309,41 +2053,8 @@ class Harness:
                         )
 
                 # The same check failed again after another edit (counted once per edit between)
-                check = tcmd.strip()
-                red = bool(
-                    is_test_cmd(tcmd) and _TESTS_RED.search(tout) and not tests_green(tcmd, tout)
-                )
-                if red and attempted and not run_outcome(tout) and attempt_low is None:
-                    # AD-59: a run that reports no count (a timeout, a crash on import) is the
-                    # worst result, so the first run that counts its failures after it is progress
-                    attempt_low = NO_COUNT
-                if red and progressed:
-                    # AD-59: fewer tests fail than ever before in this attempt: not stuck, so the
-                    # count toward a restart starts over (book-store went 19 -> 15 -> restart)
-                    fail_runs[check] = 0
-                    stale.discard(check)
-                if red and attempted and (check not in fail_runs or check in stale):
-                    fail_runs[check] = fail_runs.get(check, 0) + 1
-                    stale.discard(check)
-                if (
-                    red
-                    and fail_runs.get(check, 0) >= RESTART_AFTER_FAILS
-                    and best
-                    and best[0] <= NEAR_PASS
-                ):
-                    # #173: near a pass a restart wiped the history and paasio spent its last
-                    # ~100 s re-reading the tests; go back to the best version in place instead
-                    fail_runs.clear()
-                    stale.clear()
-                    attempt_low, attempt_size = None, 0
-                    if reset_originals(best[2]):
-                        # the next [regression] note compares with the version now in place
-                        last_run = (last_run[0], best[1]) if last_run else None
-                        out += (
-                            f"\n[RESTORED] Your last {RESTART_AFTER_FAILS} changes did not beat "
-                            "your best version, so its files are back. It failed only: "
-                            f"{', '.join(sorted(best[1])[:5])}. Fix those from there."
-                        )
+                restored, red, check = repair.strike(tcmd, tout, reset_originals)
+                out += restored
 
                 # Record tool observation in SQLite (auto-chunks into FTS5)
                 obs = self.store.add_observation(
@@ -2364,12 +2075,14 @@ class Harness:
 
                 # Restart: continue from a fresh history that describes the state instead of
                 # replaying the failed attempts.
-                if red and fail_runs.get(check, 0) >= RESTART_AFTER_FAILS:
+                if red and repair.fail_runs.get(check, 0) >= RESTART_AFTER_FAILS:
                     if (handed := await get_unstuck(step, check, tout)) is not None:
                         return handed
 
             # Max steps reached without explicit `done`
-            finished = await self._finished_by_harness(sandbox, verify_commands, green_cmd, changed)
+            finished = await self._finished_by_harness(
+                sandbox, verify_commands, repair.green_cmd, changed
+            )
             if finished:
                 self.store.update_session(session_id, status="COMPLETED", result=finished)
             else:

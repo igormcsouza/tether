@@ -132,6 +132,7 @@ tether/
 ├── multiplexer.py       # Action Plane: `act(cmd, stdin)` parser, command registry, JIT --help
 ├── decorator.py         # `@tool` introspection: converts Python type hints + docstrings to CLI specs
 ├── context.py           # State Plane: ContextAssembler, EphemeralFolder, token estimator
+├── repair.py            # Repair loop around tests: test-output readers and the RepairLoop state (auto-test, regression, restore)
 ├── trace.py             # Runtime trace of the smallest failing test (calls, arguments, results)
 ├── gates.py             # Pre-check of `--verify` gates before the first model call (empty, unparsable or missing program -> `gate_error`)
 ├── diff.py              # `tether diff`: what a session changed, from the `file_snapshots` table

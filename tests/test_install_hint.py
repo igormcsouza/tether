@@ -7,14 +7,14 @@ from pathlib import Path
 
 import pytest
 
-from tether import harness
-from tether.harness import install_hint
+from tether import repair
+from tether.repair import install_hint
 
 TRACE = "Traceback (most recent call last):\nModuleNotFoundError: No module named 'tabulate'\n"
 
 
 def test_a_missing_package_gets_a_venv_hint_once(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(harness.shutil, "which", lambda _: "/u/bin/uv")
+    monkeypatch.setattr(repair.shutil, "which", lambda _: "/u/bin/uv")
     shown: set[str] = set()
     hint = install_hint(TRACE, tmp_path, shown)
     assert "`tabulate` is not installed" in hint and "`uv venv && uv pip install tabulate`" in hint
@@ -23,7 +23,7 @@ def test_a_missing_package_gets_a_venv_hint_once(tmp_path: Path, monkeypatch) ->
 
 
 def test_without_uv_the_stdlib_venv_and_real_package_names(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(harness.shutil, "which", lambda _: None)
+    monkeypatch.setattr(repair.shutil, "which", lambda _: None)
     hint = install_hint("No module named 'yaml.constructor'", tmp_path, set())
     assert "`python3 -m venv .venv && .venv/bin/pip install pyyaml`" in hint
 
