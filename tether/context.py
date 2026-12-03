@@ -7,7 +7,7 @@ import os
 import re
 import shlex
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -393,6 +393,61 @@ def tombstone(obs: ObservationRecord, mem_enabled: bool = True) -> str:
     return f"[{obs.id} folded: `{cmd_short}` ({obs.char_len:,} chars) | {hint}]"
 
 
+_FOLD_HEAD = re.compile(r"^(?:cd\s+\S+\s*&&\s*)?(?:bash\s+)?")
+_FOLD_RULE_KEYS = {"prefix", "keep_live", "fold_after", "fold_first"}
+
+
+@dataclass(frozen=True)
+class FoldRule:
+    """Per command prefix (#385): how observations of that command fold by age."""
+
+    prefix: str
+    keep_live: bool = False  # the latest match is never folded by age
+    fold_after: int | None = None  # age threshold for matches, instead of K
+    fold_first: bool = False  # auto mode folds matches before the others
+
+
+def parse_fold_rules(raw: Any) -> list[FoldRule]:
+    """Validate `fold_rules` (list of mappings); anything else is a ValueError naming it."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise ValueError(f"fold_rules must be a list of mappings (got {raw!r})")
+    rules: list[FoldRule] = []
+    for i, item in enumerate(raw, start=1):
+        where = f"fold_rules[{i}]"
+        if not isinstance(item, dict):
+            raise ValueError(f"{where} must be a mapping with a `prefix` (got {item!r})")
+        unknown = sorted(set(item) - _FOLD_RULE_KEYS)
+        if unknown:
+            raise ValueError(
+                f"{where} has unknown key(s) {unknown}; allowed: prefix, keep_live, fold_after, "
+                "fold_first"
+            )
+        prefix = item.get("prefix")
+        if not isinstance(prefix, str) or not prefix.strip():
+            raise ValueError(f"{where} needs a non-empty string `prefix` (got {prefix!r})")
+        prefix = prefix.strip()
+        if _FOLD_HEAD.sub("", prefix, count=1) != prefix:  # stripped from commands, never matched
+            raise ValueError(
+                f"{where} prefix {prefix!r} must not start with `bash` or `cd <dir> &&`"
+            )
+        flags: dict[str, bool] = {}
+        for key in ("keep_live", "fold_first"):
+            flags[key] = item.get(key, False)
+            if not isinstance(flags[key], bool):
+                raise ValueError(f"{where} `{key}` must be true or false (got {flags[key]!r})")
+        fold_after = item.get("fold_after")
+        if fold_after is not None and (
+            isinstance(fold_after, bool) or not isinstance(fold_after, int) or fold_after < 1
+        ):
+            raise ValueError(
+                f"{where} `fold_after` must be a positive integer (got {fold_after!r})"
+            )
+        rules.append(FoldRule(prefix, flags["keep_live"], fold_after, flags["fold_first"]))
+    return rules
+
+
 class ContextAssembler:
     """Assembles KV-cache-friendly prompts with deterministic observation folding."""
 
@@ -407,8 +462,10 @@ class ContextAssembler:
         mem_enabled: bool = True,
         workspace_root: str = "",
         auto_fold: bool = False,
+        fold_rules: list[FoldRule] | None = None,
     ) -> None:
         self.fold_after_turns = fold_after_turns
+        self.fold_rules: list[FoldRule] = list(fold_rules or [])
         # False: fixed K (explicit --fold-after), every old observation folds over the target.
         # True (#205): fold oldest-first only until the history is back under the target.
         self.auto_fold = auto_fold
@@ -500,6 +557,14 @@ class ContextAssembler:
         rereads = reread_count(turns, observations, self.workspace_root)
         return min(self.fold_after_turns + rereads, AUTO_FOLD_MAX_K)
 
+    def _fold_rule(self, cmd: str) -> FoldRule | None:
+        """The first rule whose prefix matches the command (after a leading `cd x &&`/`bash`)."""
+        head = _FOLD_HEAD.sub("", cmd.strip(), count=1)
+        for rule in self.fold_rules:
+            if head == rule.prefix or head.startswith(rule.prefix + " "):
+                return rule
+        return None
+
     def _age_fold_set(
         self,
         turns: list[TurnRecord],
@@ -513,19 +578,34 @@ class ContextAssembler:
         if used <= target:
             return set()
         k_eff = self.effective_fold_after(turns, observations)
-        eligible = [
-            observations[t.obs_id]
+        # (turn, observation, first matching fold rule), oldest first
+        seen = [
+            (t, observations[t.obs_id], self._fold_rule(observations[t.obs_id].cmd))
             for t in turns
             if t.obs_id in observations
-            and current_step - t.step >= k_eff
-            and observations[t.obs_id].char_len >= self.fold_char_threshold
-            and t.obs_id not in keep
-            and not observations[t.obs_id].cmd.startswith("mem recall")  # re-folding loops (#86)
         ]
+        # keep_live (#385): the latest observation matching a keep_live rule is never folded by age.
+        latest: dict[FoldRule, str] = {}
+        for _, obs, rule in seen:
+            if rule is not None and rule.keep_live:
+                latest[rule] = obs.id
+        keep = keep | set(latest.values())
+        eligible: list[tuple[ObservationRecord, FoldRule | None]] = []
+        for t, obs, rule in seen:
+            threshold = k_eff if rule is None or rule.fold_after is None else rule.fold_after
+            if (
+                current_step - t.step >= threshold
+                and obs.char_len >= self.fold_char_threshold
+                and obs.id not in keep
+                and not obs.cmd.startswith("mem recall")  # re-folding loops (#86)
+            ):
+                eligible.append((obs, rule))
         if not self.auto_fold:
-            return {obs.id for obs in eligible}
+            return {obs.id for obs, _ in eligible}
+        # fold_first (#385): matches go before the rest; the sort is stable, so oldest first holds.
+        eligible.sort(key=lambda pair: not (pair[1] is not None and pair[1].fold_first))
         chosen: set[str] = set()
-        for obs in eligible:  # oldest first; a fold only swaps the tool turn's body
+        for obs, _ in eligible:  # a fold only swaps the tool turn's body
             if used <= target:
                 break
             body = min(obs.char_len, self.active_char_cap)

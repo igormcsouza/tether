@@ -33,6 +33,7 @@ from tether.context import (
     estimate_messages_tokens,
     live_read_obs,
     modified_files,
+    parse_fold_rules,
     restart_message,
 )
 from tether.decorator import ToolSpec, build_tool_spec
@@ -491,6 +492,7 @@ class Harness:
         max_tokens: int | None = None,
         max_context_tokens: int | None = None,
         fold_observations_after: int | None = None,
+        fold_rules: list[dict[str, Any]] | None = None,
         provider: ModelProvider | None = None,
         skill_search_dirs: list[str | Path] | None = None,
         worker_spawner: Callable[[str], int | None] | None = None,
@@ -580,6 +582,10 @@ class Harness:
             **(skill_obj.params if skill_obj else {}),
             **(params or {}),
         }
+        # Explicit > providers.yaml `fold_rules` > none (#385); stored per session when set.
+        rules_raw = fold_rules if fold_rules is not None else declared.get("fold_rules")
+        parse_fold_rules(rules_raw)  # ValueError names the bad key or value
+        self.fold_rules: list[dict[str, Any]] = [dict(r) for r in rules_raw or []]
 
         if verify is not None:
             raw_verify = [verify] if isinstance(verify, str) else list(verify)
@@ -836,6 +842,8 @@ class Harness:
         sbox_dict["context_tokens"] = self.max_context_tokens
         if not self.auto_fold:
             sbox_dict["fold_after"] = self.fold_observations_after
+        if self.fold_rules:
+            sbox_dict["fold_rules"] = self.fold_rules
         session_id: str | None = None
         if self.worktree:
             session_id = f"ses_{uuid.uuid4().hex[:8]}"
@@ -894,6 +902,7 @@ class Harness:
         params = cfg.pop("params", None)
         context_tokens = cfg.pop("context_tokens", None)
         fold_after = cfg.pop("fold_after", None)
+        fold_rules = cfg.pop("fold_rules", None)
         cfg.pop("workspace_root", None)
         return cls(
             model=model or rec.model,
@@ -906,6 +915,7 @@ class Harness:
             params=params,
             max_context_tokens=context_tokens,
             fold_observations_after=fold_after,
+            fold_rules=fold_rules,
             worktree=worktree,
             worktree_from=worktree_from,
             setup=setup,
@@ -1385,9 +1395,12 @@ class Harness:
             failed = self.store.get_session(session_id)
             assert failed is not None
             return failed
+        # A headless worker is a bare Harness: the rules the session was created with win (#385).
+        stored_rules = rec.sandbox_config.get("fold_rules") or self.fold_rules
         assembler = ContextAssembler(
             fold_after_turns=fold_after,
             auto_fold=auto_fold,
+            fold_rules=parse_fold_rules(stored_rules),
             max_context_tokens=context_tokens,
             structured=bool(getattr(provider, "structured_history", False)),
             mem_enabled="mem" in mux.tool_names,

@@ -42,6 +42,31 @@ Ctrl+C stops a foreground run cleanly: one line, exit code `130`, the session ha
 
 On a paid model a smaller window is usually cheaper, because you are billed for the prompt every step. On a local model use the largest window that fits, because tokens are free and re-reading files is slow.
 
+### Fold rules per command
+
+The default folds the oldest outputs only as far as the window needs. When you know a command's output matters more or less than that, add rules to its entry in `~/.tether/providers.yaml` (or pass `fold_rules=` to `Harness`). Rules only change what folds once the history is over half the window, like the default does:
+
+```yaml
+local:                        # any entry name except a built-in prefix
+  kind: ollama
+  fold_rules:
+    - prefix: web fetch       # the latest fetched page stays whole
+      keep_live: true
+    - prefix: pytest          # test output goes stale after one more turn
+      fold_after: 1
+    - prefix: edit view       # file reads fold before other outputs in auto mode
+      fold_first: true
+```
+
+| Key | Effect |
+|---|---|
+| `prefix` | Required. The command's first words, on word boundaries (`pytest` matches `pytest -q` and `cd app && pytest`). The first matching rule wins. |
+| `keep_live` | The latest output with this prefix is never folded by age. |
+| `fold_after` | Outputs with this prefix fold after N turns instead of the default. A value below the default can fold recent output too. |
+| `fold_first` | In the default (auto) mode, these outputs fold before the others. |
+
+The window still wins: when the prompt would overflow, a kept output folds like any other, oldest first. No rules means no change. The rules are saved with the session, so a headless worker and `tether replay` use the same ones. No command-line flag sets them; see [providers](../../reference/providers.md).
+
 ## Machine resources
 
 ```sh
