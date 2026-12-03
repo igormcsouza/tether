@@ -49,7 +49,7 @@
 - [Overview](https://igormcsouza.github.io/tether/architecture/overview/): one step through the code, the modules and where a change belongs.
 - [Decisions and open questions](https://igormcsouza.github.io/tether/architecture/decisions/): the binding decision register (AD-n), open questions (OQ-n) and rejected ideas.
 - [Build and test tether](https://igormcsouza.github.io/tether/architecture/build-and-test/): checks, golden traces, e2e, habits for contributors.
-- [Deterministic paths](https://igormcsouza.github.io/tether/architecture/deterministic-paths/): every path the harness takes without the model, what the model sees, and the e2e scenario that locks it.
+- [Deterministic paths](https://igormcsouza.github.io/tether/architecture/deterministic-paths/): every path the harness takes without the model, what the model sees, and the integration scenario that locks it.
 - [Models we have tested](https://igormcsouza.github.io/tether/architecture/models/): what each model does well and badly and its score on every ladder task.
 
 ## Benchmarks

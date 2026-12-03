@@ -112,6 +112,7 @@ Tether stays lightweight, reliable, extensible, model-agnostic, easy to use, res
 ```text
 tether/        harness · multiplexer · context · store · sandbox · providers/ · tools/
 tests/         unit, golden traces (what the model sees), 100% coverage
+integration/  real CLI with a scripted model behind the proxy (CI)
 e2e/           real CLI and real Ollama behind a fault-injecting proxy (local)
 bench/         Polyglot-Python and model checks (developers)
 docs/          the user site (MkDocs)

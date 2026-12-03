@@ -1,18 +1,10 @@
-"""`tether doctor`: setup checks against the proxy, a closed port, and a missing model."""
+"""`tether doctor` against a real ollama: a present model passes, a missing one gets a pull hint."""
 
 from __future__ import annotations
 
-import socket
-
 import pytest
 
-from e2e.conftest import Tether
-
-
-def _closed_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return int(s.getsockname()[1])
+from integration.kit import Tether
 
 
 def _check(out: str, name: str) -> list[str]:
@@ -29,14 +21,6 @@ def test_doctor_passes_against_the_proxy(tether: Tether, chaos, model: str) -> N
     assert p.returncode == 0, p.stdout + p.stderr
     assert _check(p.stdout, "ollama")[:1] == ["ok"], p.stdout
     assert _check(p.stdout, "model")[:1] == ["ok"], p.stdout
-
-
-def test_doctor_fails_on_a_closed_port_and_names_ollama_host(tether: Tether, chaos) -> None:
-    host = f"http://127.0.0.1:{_closed_port()}"
-    p = tether.cli("doctor", "--model", "ollama/qwen3.5:9b", env={"OLLAMA_HOST": host})
-    assert p.returncode == 1, p.stdout + p.stderr
-    words = _check(p.stdout, "ollama")
-    assert words[:1] == ["FAIL"] and "OLLAMA_HOST" in " ".join(words), p.stdout
 
 
 @pytest.mark.ollama

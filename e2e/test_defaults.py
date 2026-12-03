@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from e2e.conftest import Tether, soft
+from integration.kit import Tether, soft
 from tether.context import estimate_tokens
 
 
@@ -69,21 +69,3 @@ def test_static_framing_fits_the_token_budget(tmp_path: Path, chaos, model: str)
     used = chaos.responses[0]["prompt_eval_count"]
     soft(used < 400, f"first prompt is {used} tokens (framing should be ~150 + chat template)")
     assert used < 600, f"first prompt is {used} tokens: static framing grew"
-
-
-def test_disabled_builtin_tool_error_teaches_how_to_enable(tether: Tether, chaos) -> None:
-    """Rule 4.3: calling a built-in that is not enabled is a self-healing error, not a crash."""
-    chaos.script("web search cats", ("done", "ok"))
-    r = tether.run("use the web")
-    out = tether.tool_outputs(r["id"])[0]
-    assert "`web` is disabled" in out and "Enabled tools: done" in out and "--tools" in out
-    assert r["rc"] == 0
-
-
-def test_missing_args_return_compact_help(tether: Tether, chaos) -> None:
-    """Rule 4.2: `<cmd> --help` / bad args reveal the schema JIT, in <= 60 tokens."""
-    chaos.script("edit --help", "edit replace x.py", ("done", "ok"))
-    r = tether.run("learn edit", "--tools", "edit")
-    helps = tether.tool_outputs(r["id"])[:2]
-    assert all("Usage: edit view" in h for h in helps)
-    assert estimate_tokens(helps[0]) <= 60

@@ -15,6 +15,7 @@
 ### Changed
 
 - Every deterministic path the harness takes without the model (notes, verify gates, `done`, stall guard, final answer, restart, hand-back) has a scripted end-to-end scenario, and [Deterministic paths](architecture/deterministic-paths.md) lists each one with its trigger, what the model sees and its test (#414).
+- Scripted scenarios now run in CI as the integration layer (`integration/`, `uv run pytest integration -q`); e2e keeps only the real-model scenarios. The four test layers are described in [CONTRIBUTING](https://github.com/igormcsouza/tether/blob/main/CONTRIBUTING.md).
 
 ### Fixed
 
