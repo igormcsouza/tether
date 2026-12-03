@@ -6,8 +6,13 @@
 
 - A skill's frontmatter can set the run's posture: `max_steps`, `context_tokens`, `fold_after` and `params` (#172). An explicit caller value (flag, `Harness(...)` argument or MCP argument) still wins, then the skill, then the model's `providers.yaml` entry, then the default. `tether run` without `--max-steps` uses the skill's step budget (AD-65).
 
+### Changed
+
+- Every deterministic path the harness takes without the model (notes, verify gates, `done`, stall guard, final answer, restart, hand-back) has a scripted end-to-end scenario, and [Deterministic paths](architecture/deterministic-paths.md) lists each one with its trigger, what the model sees and its test (#414).
+
 ### Fixed
 
+- Rewriting a file with exactly the bytes it had now gets the `[NUDGE] <file> unchanged` note; only the comments-or-spacing case did before (#414).
 - A headless run (`tether run --headless`, `send`) now uses the `--context-tokens` and `--fold-after` it was created with; the worker used to fall back to the defaults and lose them.
 
 ## v0.3.16 (2026-12-02)
