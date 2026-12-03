@@ -7,8 +7,8 @@ request, and the agent's next turn is the fourth.
 
 from __future__ import annotations
 
-from e2e.conftest import Tether
-from e2e.proxy import Chaos
+from integration.kit import Tether
+from integration.proxy import Chaos
 
 SKILL = """---
 name: watch

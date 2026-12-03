@@ -35,6 +35,12 @@ Some paths are locked by an older scenario that this table points to. A path who
 | final answer | the steps run out without `done` (H1) | a `[FINAL ANSWER]` user turn; the call has no tools (ollama); a command in its reply is not run | `integration/test_paths_stuck.py::test_out_of_steps_asks_for_a_final_answer_without_tools` (also `integration/test_final_answer.py`) |
 | restart and hand-back | the same check fails 3 times with an edit between (AD-21) | a `restart` turn; after 2 restarts, `WAITING_INPUT` with a `[STUCK` result | `integration/test_paths_stuck.py::test_third_failing_check_restarts_and_the_third_restart_hands_back` (also `integration/test_restart.py`, `integration/test_restart_to_best.py`) |
 | token budget | `--max-tokens` is reached (Rule 3) | `[TOKEN BUDGET] used N of M tokens`; session `WAITING_INPUT` | `integration/test_token_budget.py` |
+| monitor off | no `--monitor` (AD-67) | the usual notes; no monitor request is sent | `integration/test_monitor.py::test_no_monitor_sends_no_monitor_request` |
+| monitor `note` | a stall or the explore nudge fires and the monitor answers `note` (AD-67) | the stall's fact plus the monitor's line, or `[CHECK] <note>`; rule `monitor:note` | `integration/test_monitor.py::test_a_note_verdict_is_the_stall_advice` |
+| monitor `continue` | same, `continue` (AD-67) | the stall's fact only; the explore nudge is dropped | `integration/test_monitor.py::test_a_continue_verdict_keeps_the_fact_only` |
+| monitor `escalate` | same, `escalate` (AD-67) | nothing more; session `WAITING_INPUT`, result `[MONITOR] <note>` | `integration/test_monitor.py::test_an_escalate_verdict_hands_the_session_back` |
+| monitor reply unusable | not one of the verdicts, or a provider error (AD-67) | treated as `continue` | `integration/test_monitor.py::test_a_malformed_reply_fails_open_to_continue` |
+| skill posture | a skill sets `max_steps`, `context_tokens`, `fold_after`, `params`, `monitor`, `fold_rules` (AD-65) | the skill's budget and settings, unless the caller set them | `integration/test_skill_posture.py`, `integration/test_skill_monitor.py`, `integration/test_swe_skill.py` |
 
 ## Adding a path
 

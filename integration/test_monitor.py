@@ -6,8 +6,8 @@ is the third request (the agent's two repeats come first) and the agent's next t
 
 from __future__ import annotations
 
-from e2e.conftest import Tether
-from e2e.proxy import Chaos
+from integration.kit import Tether
+from integration.proxy import Chaos
 
 STALL = "[LOOP] `edit view m.py` ran again with the same input; its output is above."
 MONITOR_SYSTEM_START = "You watch an AI agent"

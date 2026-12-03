@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from e2e.conftest import Tether
+from integration.kit import Tether
 
 
 def test_swe_role_sends_its_instructions_and_step_budget(tether: Tether, chaos) -> None:
