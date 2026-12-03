@@ -134,6 +134,7 @@ nav:
       - Overview: architecture/overview.md
       - Decisions and open questions: architecture/decisions.md
       - Build and test tether: architecture/build-and-test.md
+      - Deterministic paths: architecture/deterministic-paths.md
       - Models we have tested: architecture/models.md
   - Benchmarks:
       - benchmarks/index.md

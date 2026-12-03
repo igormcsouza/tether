@@ -140,6 +140,7 @@ class Tracker:
                     revisited.append(rel)
             elif old is not None and old == data:
                 touched.append(rel)
+                self._old[rel] = old  # the unchanged-write note compares with it (#414)
             else:
                 modified.append(rel)
                 self._old[rel] = old
