@@ -47,11 +47,12 @@ TETHER_E2E=1 uv run pytest e2e -q
 
 Model + harness scores, run on the **released** version while development continues on the next one (prefer overnight; never block a PR on them).
 
-- Suites: Polyglot-Python (34 exercises, `bench/run.py --tasks polyglot --poly-verify --seeded`) and the coding ladder (`bench/ladder/run.py`).
+- One command runs it all: `python3 bench/matrix.py --version vX.Y.Z --tether-bin <release venv>/bin/tether --out <dir>` (`--dry-run` prints the plan), then `python3 bench/matrix_report.py <dir> --version vX.Y.Z --append --write-docs`. See [Release matrix](../docs/benchmarks/matrix.md).
+- Suites: Polyglot-Python (34 exercises, `bench/run.py --tasks polyglot --poly-verify --seeded`) and the coding ladder (`bench/ladder/run.py --single`).
 - Models: `ollama/qwen3.5:9b` (the north-star model, weakest), Claude Haiku (`claude-softmedium/haiku`, see `~/.tether/providers.yaml`) and Nemotron (`nvidia/nvidia/nemotron-3-ultra-550b-a55b`).
 - **3 runs per model and suite; report the mean** (and min-max). A single run's noise is about ±2 of 34.
 - Parallelism: qwen3.5:9b is the slowest and owns the local GPU, so its 3 runs go **one after another**; while they run, the hosted models run beside them: **3 Haiku runs at once**, and **as many Nemotron runs as the rate limit allows** (NVIDIA free tier 40 requests/min; `rpm:` in `providers.yaml` is shared across processes, so more parallel runs only queue).
-- Every run appends to `bench/history.jsonl` (model, version, run index); `bench/report.py` renders the per-version table (one row per version, columns per model: mean pass rate over the 3 runs, mean score, tokens, wall) for [docs/benchmarks](../docs/benchmarks/).
+- `matrix_report.py --append` adds one row per (model, suite) to `bench/history.jsonl` (mean, min, max over the runs, tokens, wall) and `--write-docs` regenerates the per-version table.
 - Floors: qwen3.5:9b single run ≥ 21/34 (AGENTS.md North Star); a stronger model never below qwen. A drop beyond the noise is a regression to explain before the next release.
 
 ## Checkpoints (read this file at each one)
