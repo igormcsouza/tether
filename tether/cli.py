@@ -155,6 +155,14 @@ def build_parser() -> argparse.ArgumentParser:
         help="Model request parameter, repeatable (e.g. --param temperature=0 --param think=false)",
     )
     p_run.add_argument(
+        "--monitor",
+        type=str,
+        default=None,
+        metavar="MODEL",
+        help="Opt-in second model judging detected repetition (continue, note, escalate); "
+        "off by default",
+    )
+    p_run.add_argument(
         "--output-schema",
         type=str,
         default=None,
@@ -651,6 +659,7 @@ async def _async_main(argv: list[str]) -> int:
                 worktree=ns.worktree,
                 worktree_from=ns.worktree_from,
                 setup=ns.setup,
+                monitor=ns.monitor,
             )
         except (OSError, ValueError) as exc:
             print(f"Error: {exc}", file=sys.stderr)

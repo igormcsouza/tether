@@ -130,6 +130,7 @@ nav:
       - Loops, stalls and fresh starts: concepts/stalls-and-restarts.md
       - The repair loop around tests: concepts/repair-loop.md
       - Thinking and sampling: concepts/thinking-and-sampling.md
+      - A second opinion on repetition: concepts/monitor.md
   - Architecture:
       - Overview: architecture/overview.md
       - Decisions and open questions: architecture/decisions.md
