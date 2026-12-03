@@ -44,8 +44,10 @@ A skill can also set how the run is sized. These four optional keys are read fro
 | `context_tokens` | Context token budget | 32768 (or the `providers.yaml` entry) |
 | `fold_after` | Fold observations older than N turns | automatic folding (#205) |
 | `params` | Mapping of request-body parameters for the model | none |
+| `monitor` | Model id of the opt-in monitor that judges stall firings ([monitor](../../concepts/monitor.md)) | off |
+| `fold_rules` | Per command prefix fold rules (`prefix`, `keep_live`, `fold_after`, `fold_first`) | none |
 
-Precedence, highest first: a value you pass explicitly (`--max-steps`, `--context-tokens`, `--fold-after`, `--param`, or the `Harness(...)` and MCP arguments) > the skill's frontmatter > the model's entry in `providers.yaml` > the default. `params` merge key by key, and your keys win. A value that is not a positive integer (or a `params` that is not a mapping) fails when the skill loads.
+Precedence, highest first: a value you pass explicitly (`--max-steps`, `--context-tokens`, `--fold-after`, `--param`, or the `Harness(...)` and MCP arguments) > the skill's frontmatter > the model's entry in `providers.yaml` > the default. `params` merge key by key, and your keys win. `monitor` has no `providers.yaml` entry, so it falls back to off; `fold_rules` is the explicit list, else the skill's, else the `providers.yaml` entry. A value that is not a positive integer (or a `params` that is not a mapping) fails when the skill loads.
 
 ```yaml
 ---

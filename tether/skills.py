@@ -10,6 +10,7 @@ from typing import Any
 
 import yaml
 
+from tether.context import parse_fold_rules
 from tether.decorator import ToolSpec, build_tool_spec
 from tether.multiplexer import Multiplexer
 
@@ -29,6 +30,8 @@ class Skill:
     context_tokens: int | None = None
     fold_after: int | None = None
     params: dict[str, Any] = field(default_factory=dict)
+    monitor: str | None = None
+    fold_rules: list[dict[str, Any]] = field(default_factory=list)
 
 
 def _positive_int(meta: dict[str, Any], key: str, name: str) -> int | None:
@@ -79,6 +82,17 @@ def parse_skill_markdown(
     if raw_params is not None and not isinstance(raw_params, dict):
         raise ValueError(f"skill '{name}': params must be a mapping")
 
+    raw_monitor = meta.get("monitor")
+    if raw_monitor is not None and (not isinstance(raw_monitor, str) or not raw_monitor.strip()):
+        raise ValueError(f"skill '{name}': monitor must be a model id string")
+    monitor = raw_monitor.strip() if raw_monitor is not None else None
+
+    raw_rules = meta.get("fold_rules")
+    try:
+        parse_fold_rules(raw_rules)
+    except ValueError as exc:
+        raise ValueError(f"skill '{name}': {exc}") from exc
+
     custom_tools: list[ToolSpec] = []
     if source_path and source_path.name == "SKILL.md":
         tools_py = source_path.parent / "tools.py"
@@ -106,6 +120,8 @@ def parse_skill_markdown(
         context_tokens=_positive_int(meta, "context_tokens", name),
         fold_after=_positive_int(meta, "fold_after", name),
         params=dict(raw_params or {}),
+        monitor=monitor,
+        fold_rules=[dict(r) for r in raw_rules or []],
     )
 
 

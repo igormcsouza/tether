@@ -522,7 +522,6 @@ class Harness:
         self.max_tokens = max_tokens
         self.max_verify_failures = max_verify_failures
         self._provider = provider
-        self.monitor = monitor  # #412: opt-in model judging detector firings; None = off
         self._monitor_provider = monitor_provider  # test seam, like `provider`
         self.skill_loader = SkillLoader(search_dirs=skill_search_dirs)
         self._worker_spawner = worker_spawner
@@ -562,6 +561,10 @@ class Harness:
         skill_steps = skill_obj.max_steps if skill_obj else None
         skill_ctx = skill_obj.context_tokens if skill_obj else None
         skill_fold = skill_obj.fold_after if skill_obj else None
+        # #412: opt-in model judging detector firings; None = off
+        self.monitor = (
+            monitor if monitor is not None else (skill_obj.monitor if skill_obj else None)
+        )
         self.max_steps = max_steps if max_steps is not None else (skill_steps or 15)
         ctx = max_context_tokens or skill_ctx or declared.get("context_tokens")
         self.max_context_tokens: int = int(ctx or DEFAULT_CONTEXT_TOKENS)
@@ -582,8 +585,11 @@ class Harness:
             **(skill_obj.params if skill_obj else {}),
             **(params or {}),
         }
-        # Explicit > providers.yaml `fold_rules` > none (#385); stored per session when set.
-        rules_raw = fold_rules if fold_rules is not None else declared.get("fold_rules")
+        # Explicit > skill > providers.yaml `fold_rules` > none (#385); stored per session when set.
+        skill_rules = skill_obj.fold_rules if skill_obj else []
+        rules_raw = (
+            fold_rules if fold_rules is not None else (skill_rules or declared.get("fold_rules"))
+        )
         parse_fold_rules(rules_raw)  # ValueError names the bad key or value
         self.fold_rules: list[dict[str, Any]] = [dict(r) for r in rules_raw or []]
 
