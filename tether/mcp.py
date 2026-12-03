@@ -78,6 +78,10 @@ TOOLS: list[dict[str, Any]] = [
                 "type": "object",
                 "description": 'Model request params, e.g. {"temperature": 0, "think": false}',
             },
+            "monitor": {
+                "type": "string",
+                "description": "opt-in model judging repetition: continue, note or escalate",
+            },
             "worktree": {"type": "boolean", "description": "run in a git worktree; commit at stop"},
             "worktree_from": {"type": "string", "description": "base ref for the worktree"},
             "workspace": {
@@ -235,6 +239,7 @@ class TetherMCP:
                 max_tokens=a.get("max_tokens"),
                 output_schema=a.get("output_schema"),
                 params=a.get("params"),
+                monitor=a.get("monitor"),
                 max_context_tokens=a.get("context_tokens"),
                 fold_observations_after=a.get("fold_after"),
                 worktree=bool(a.get("worktree")),

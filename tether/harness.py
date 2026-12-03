@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import inspect
 import os
 import re
 import subprocess
@@ -38,10 +37,11 @@ from tether.context import (
 )
 from tether.decorator import ToolSpec, build_tool_spec
 from tether.gates import precheck as gates_precheck
+from tether.monitor import MONITOR_MAX_CALLS, Verdict, build_digest, judge
 from tether.multiplexer import Multiplexer, normalize_cmd, split_cli
 from tether.pipeline import Pipeline, load_pipeline, parse_pipeline_yaml, render_stage_goal
 from tether.providers import ModelProvider, resolve_provider
-from tether.providers.base import ModelResponse, ProviderError
+from tether.providers.base import ModelResponse, ProviderError, answer_only_kwargs
 from tether.providers.declarative import load_declared
 from tether.repair import (
     RepairLoop,
@@ -161,12 +161,6 @@ def _with_answer(answer: str, text: str) -> str:
     """The answer leads the stuck summary, then a blank line (H1)."""
 
     return f"{answer[:KEPT_REPLY_CHARS]}\n\n{text}"
-
-
-def _text_only(provider: ModelProvider) -> dict[str, bool]:
-    """`answer_only=True` for providers that take it (H1c); custom providers get the plain call."""
-    params = inspect.signature(provider.generate).parameters
-    return {"answer_only": True} if "answer_only" in params else {}
 
 
 _READERS = {"cat", "head", "tail", "grep", "rg", "sed", "wc", "awk", "gawk", "mawk"}
@@ -413,28 +407,29 @@ class StallGuard:
             return "range", None, target
         return ("echo" if is_bare_echo(cmd) else None), None, target
 
-    def message(
+    def parts(
         self,
         kind: str,
         cmd: str,
         cycle: list[str] | None,
         target: str | None,
         wrote: dict[str, None],
-    ) -> str:
-        """The one-line note a skipped stall gets (loop, cycle, range); a command is quoted by
-        its first line, at most STALL_QUOTE chars (a repeated heredoc is the whole file)."""
+    ) -> tuple[str, str]:
+        """(fact, advice) of the one-line note a skipped stall gets (loop, cycle, range): the note
+        is `fact advice`, and the monitor (#412) may replace the advice only. A command is quoted
+        by its first line, at most STALL_QUOTE chars (a repeated heredoc is the whole file)."""
         if kind == "range":
             self.read_run = max(0, self.range_reads - 2)  # repeat offenders: warn every 2nd
             return (
-                f"[LOOP] {self.range_reads} reads of `{target}` in a row and no edit. "
-                "Make the edit or call `done`."
+                f"[LOOP] {self.range_reads} reads of `{target}` in a row and no edit.",
+                "Make the edit or call `done`.",
             )
         if kind == "cycle":
             self.history.clear()
             steps = " -> ".join(f"`{_quote(c)}`" for c in cycle or [])
             return (
-                f"[LOOP] You keep repeating {steps} and nothing changes. "
-                "Try another approach or call `done`."
+                f"[LOOP] You keep repeating {steps} and nothing changes.",
+                "Try another approach or call `done`.",
             )
         if wrote:
             # collect task: "write the file the task asked for" after it was written sent
@@ -443,11 +438,12 @@ class StallGuard:
             written = ", ".join(list(wrote)[-3:])
             return (
                 f"[LOOP] `{_quote(cmd)}` ran again with the same output; you already wrote "
-                f"{written}. If that is the task, call `done`; else change the file."
+                f"{written}.",
+                "If that is the task, call `done`; else change the file.",
             )
         return (
-            f"[LOOP] `{_quote(cmd)}` ran again with the same input; its output is above. "
-            "Use it: make the edit or call `done`."
+            f"[LOOP] `{_quote(cmd)}` ran again with the same input; its output is above.",
+            "Use it: make the edit or call `done`.",
         )
 
     def ran(self, cmd: str, stdin: str | None) -> None:
@@ -502,6 +498,8 @@ class Harness:
         worktree_from: str | None = None,
         setup: str | None = None,
         allow_unsandboxed: bool = False,
+        monitor: str | None = None,
+        monitor_provider: ModelProvider | None = None,
     ) -> None:
         if max_steps is not None and max_steps < 1:
             raise ValueError(f"--max-steps must be a positive integer (got {max_steps}).")
@@ -524,6 +522,8 @@ class Harness:
         self.max_tokens = max_tokens
         self.max_verify_failures = max_verify_failures
         self._provider = provider
+        self.monitor = monitor  # #412: opt-in model judging detector firings; None = off
+        self._monitor_provider = monitor_provider  # test seam, like `provider`
         self.skill_loader = SkillLoader(search_dirs=skill_search_dirs)
         self._worker_spawner = worker_spawner
         self.output_schema = output_schema
@@ -844,6 +844,8 @@ class Harness:
             sbox_dict["fold_after"] = self.fold_observations_after
         if self.fold_rules:
             sbox_dict["fold_rules"] = self.fold_rules
+        if self.monitor:
+            sbox_dict["monitor"] = self.monitor
         session_id: str | None = None
         if self.worktree:
             session_id = f"ses_{uuid.uuid4().hex[:8]}"
@@ -903,6 +905,7 @@ class Harness:
         context_tokens = cfg.pop("context_tokens", None)
         fold_after = cfg.pop("fold_after", None)
         fold_rules = cfg.pop("fold_rules", None)
+        monitor = cfg.pop("monitor", None)
         cfg.pop("workspace_root", None)
         return cls(
             model=model or rec.model,
@@ -916,6 +919,7 @@ class Harness:
             max_context_tokens=context_tokens,
             fold_observations_after=fold_after,
             fold_rules=fold_rules,
+            monitor=monitor,
             worktree=worktree,
             worktree_from=worktree_from,
             setup=setup,
@@ -1453,6 +1457,64 @@ class Harness:
                 + last_reply[:KEPT_REPLY_CHARS]
             )
 
+        # #412: an opt-in second model judges a detector firing; without a monitor, None
+        monitor_model = rec.sandbox_config.get("monitor") or self.monitor
+        monitor_prov: ModelProvider | None = self._monitor_provider
+        monitor_calls = 0
+
+        async def ask_monitor(fact: str) -> Verdict | None:
+            """The verdict on one detector firing, or None when there is no monitor or its
+            MONITOR_MAX_CALLS are spent. A monitor that cannot be built says `continue`."""
+            nonlocal monitor_calls, monitor_prov
+            if not monitor_model or monitor_calls >= MONITOR_MAX_CALLS:
+                return None
+            monitor_calls += 1
+            if monitor_prov is None:
+                try:
+                    monitor_prov = resolve_provider(monitor_model, num_ctx=context_tokens)
+                except Exception as exc:  # fail open, but say so once (gate line 3)
+                    print(
+                        f"tether: warning: monitor {monitor_model} unavailable ({exc}); "
+                        "detector notes stay as they are",
+                        file=sys.stderr,
+                    )
+                    monitor_calls = MONITOR_MAX_CALLS
+                    return None
+            turns = self.store.get_turns(session_id)
+            digest = build_digest(
+                rec.goal or "",
+                fact,
+                [t.tool_cmd for t in turns if t.role == "assistant" and t.tool_cmd],
+                next((t.content for t in reversed(turns) if t.role == "tool"), ""),
+                list(wrote),
+            )
+            verdict = await judge(monitor_prov, digest)
+            self.store.update_session(
+                session_id,
+                add_prompt_tokens=verdict.prompt_tokens,
+                add_completion_tokens=verdict.completion_tokens,
+            )
+            return verdict
+
+        def monitor_handback(step: int, note: str) -> SessionRecord:
+            """`escalate` (#412): the session waits for its caller, as a stuck session does."""
+            self.store.add_turn(
+                session_id=session_id,
+                step=step,
+                role="tool",
+                content=f"[WAITING_INPUT] [MONITOR] {note}",
+                rule="monitor:escalate",
+            )
+            self.store.update_session(
+                session_id,
+                status="WAITING_INPUT",
+                result=f"[MONITOR] {note}{reply_note()}",
+                step_count=step,
+            )
+            handed = self.store.get_session(session_id)
+            assert handed is not None
+            return handed
+
         async def final_answer(step: int) -> str | None:
             """The model calls left once no step is left (H1): a `done` or plain-text reply is the
             answer. A command is not run; it is answered once with FINAL_ANSWER_RETRY."""
@@ -1471,7 +1533,7 @@ class Harness:
                 )
                 try:
                     resp = await provider.generate(
-                        messages, [ACT_TOOL_SCHEMA], **_text_only(provider)
+                        messages, [ACT_TOOL_SCHEMA], **answer_only_kwargs(provider)
                     )
                 except Exception:
                     # The answer is a bonus: a failing provider ends the session as it would have
@@ -1638,7 +1700,7 @@ class Harness:
                         resp = await provider.generate(
                             messages,
                             [ACT_TOOL_SCHEMA],
-                            **(_text_only(provider) if answer_turn else {}),
+                            **(answer_only_kwargs(provider) if answer_turn else {}),
                         )
                         break
                     except ProviderError as exc:
@@ -1788,11 +1850,24 @@ class Harness:
                             return handed
                         continue
                 if stall and stall != "echo":
+                    fact, advice = guard.parts(stall, cmd, cycle, target, wrote)
+                    verdict = await ask_monitor(fact)
+                    rule = ""
+                    content = f"{fact} {advice}"
+                    if verdict is not None:
+                        rule = f"monitor:{verdict.verdict}"
+                        if verdict.verdict == "escalate":
+                            return monitor_handback(step, verdict.note)
+                        if verdict.verdict == "continue":
+                            content = fact  # the repeat is expected: no advice
+                        elif verdict.verdict == "note":
+                            content = f"{fact} {verdict.note}"
                     self.store.add_turn(
                         session_id=session_id,
                         step=step,
                         role="tool",
-                        content=guard.message(stall, cmd, cycle, target, wrote),
+                        content=content,
+                        rule=rule,
                     )
                     continue
                 guard.ran(cmd, stdin)
@@ -2106,9 +2181,20 @@ class Harness:
                     tells.append(TELL_GREEN)
                     out += green
                 tell, nudge = quiet_nudge(changed, quiet_run, can_edit)
+                escalated: Verdict | None = None
                 if tell:
-                    tells.append(tell)
-                    out += nudge
+                    verdict = await ask_monitor(f"{quiet_run} steps in a row and no file changed.")
+                    if verdict is None:
+                        tells.append(tell)
+                        out += nudge
+                    elif verdict.verdict == "continue":
+                        tells.append("monitor:continue")  # the lookups are expected: no nudge
+                    elif verdict.verdict == "note":
+                        tells.append("monitor:note")
+                        out += f"\n[CHECK] {verdict.note}"
+                    else:
+                        tells.append("monitor:escalate")
+                        escalated = verdict
 
                 # The same check failed again after another edit (counted once per edit between)
                 restored, red, check = repair.strike(tcmd, tout, reset_originals)
@@ -2130,6 +2216,8 @@ class Harness:
                     duration_ms=tool_duration_ms,
                     rule=",".join(tells),
                 )
+                if escalated is not None:
+                    return monitor_handback(step, escalated.note)
 
                 # Restart: continue from a fresh history that describes the state instead of
                 # replaying the failed attempts.

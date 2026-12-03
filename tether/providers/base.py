@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import asyncio
 import hashlib
+import inspect
 import json
 import os
 import re
@@ -51,6 +52,12 @@ class ModelProvider(Protocol):
         messages: list[dict[str, Any]],
         tools: list[dict[str, Any]],
     ) -> ModelResponse: ...
+
+
+def answer_only_kwargs(provider: ModelProvider) -> dict[str, bool]:
+    """`answer_only=True` for providers that take it (H1c); custom providers get the plain call."""
+    params = inspect.signature(provider.generate).parameters
+    return {"answer_only": True} if "answer_only" in params else {}
 
 
 class ProviderError(RuntimeError):

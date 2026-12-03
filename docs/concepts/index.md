@@ -36,6 +36,7 @@ flowchart LR
 | The model repeats itself or keeps patching a wrong idea | [Loops, stalls and fresh starts](stalls-and-restarts.md) | Detect it, warn, restart from a clean description, hand back |
 | A repair makes things worse and the model does not notice | [The repair loop around tests](repair-loop.md) | Run the tests after every edit and show what changed |
 | The model thinks until the window is full and answers nothing | [Thinking and sampling](thinking-and-sampling.md) | Bound the thinking, leave sampling to the model |
+| A fixed note cannot tell polling from a stuck loop | [A second opinion on repetition](monitor.md) | An opt-in model judges only the firings of a detector (not measured yet) |
 
 ## How we evaluate a concept
 

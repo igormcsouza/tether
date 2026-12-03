@@ -46,6 +46,7 @@ tether run "your goal here" [flags]
 | `--fold-after` | Fold observations older than N turns. Default is automatic: folds only as needed, oldest first, K=2 extended by re-reads up to 8 (#205); passing N switches to the fixed rule. Once the history fills half the context; raise it for long tasks |
 | `--db` | SQLite DB path (default .tether/tether.db) |
 | `--param` | Model request parameter, repeatable (e.g., `--param temperature=0 --param think=false`) |
+| `--monitor` | Opt-in second model that judges a detected repetition (`continue`, `note` or `escalate`); it runs only when a detector fires, at most 6 times per session. Off by default; see [the monitor](../concepts/monitor.md) |
 | `--output-schema` | JSON Schema file; the `done` deliverable must validate or `done` is rejected |
 | `--result-file` | Write the deliverable here, not to stdout |
 | `--worktree` | Run in a git worktree on branch `tether/<id>`; the run commits its changes there when it stops |
