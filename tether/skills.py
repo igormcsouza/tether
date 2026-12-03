@@ -125,6 +125,9 @@ def _load_tools_module(tools_py: Path) -> list[ToolSpec]:
     return found
 
 
+BUILTIN_SKILLS_DIR = (Path(__file__).parent / "builtin_skills").resolve()
+
+
 class SkillLoader:
     """Discovers and loads skills from `./skills/` and `~/.tether/skills/`."""
 
@@ -132,9 +135,11 @@ class SkillLoader:
         if search_dirs is not None:
             self.search_dirs = [Path(d).resolve() for d in search_dirs]
         else:
+            # Built-in roles come last, so a user's own skill of the same name wins (#172).
             self.search_dirs = [
                 (Path.cwd() / "skills").resolve(),
                 (Path.home() / ".tether" / "skills").resolve(),
+                BUILTIN_SKILLS_DIR,
             ]
 
     def discover(self) -> dict[str, Skill]:

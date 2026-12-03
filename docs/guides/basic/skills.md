@@ -123,6 +123,14 @@ Defining a tool in `tools.py` is not enough: name it in the skill `tools:` as we
 
 The planner's goal states what the course must cover; the model designs the modules, topics and their order. Code checks only what is a hard requirement: `checks.py plan` demands 1 to 3 modules and at least one topic per module, nothing about content. Gates that police taste make small models loop.
 
+## Built-in skills
+
+Tether ships one skill, `swe`, so `tether run --skill swe "fix the failing test"` works with no setup. It is a role: it asks the model to work test-first (run the tests, read the failing one, make the smallest edit, re-run) and call `done` when they pass. Its frontmatter enables `bash` and `edit` and sets `max_steps: 30`; it sets no window or fold, so the defaults apply. It has no `verify`, because a role cannot know your test command.
+
+To change it, put your own `swe` in `./skills/swe/SKILL.md` or `~/.tether/skills/swe/SKILL.md`. Built-in skills are searched last, so yours wins.
+
+In benchmarks, `swe` is reported next to the default (no role), which stays the official number.
+
 ## Why it works this way
 
 - **A skill is a setting, not code in the harness.** Instructions, a default model, the tools it turns on and its checks live in a file you can read, share and review. New behaviour comes through skills and `@tool`, not special cases in tether itself.
