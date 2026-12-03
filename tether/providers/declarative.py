@@ -11,6 +11,7 @@ from typing import Any
 
 import yaml
 
+from tether.context import parse_fold_rules
 from tether.providers.anthropic import AnthropicProvider
 from tether.providers.base import (
     ActionCall,
@@ -144,6 +145,11 @@ def load_declared() -> dict[str, dict[str, Any]]:
                         f"providers.yaml: entry `{name}` has invalid `{key}` "
                         "(must be a positive integer)"
                     )
+        if "fold_rules" in cfg:
+            try:
+                parse_fold_rules(cfg["fold_rules"])
+            except ValueError as exc:
+                raise _bad(name, f"has invalid `fold_rules`: {exc}") from exc
         timeout = cfg.get("timeout")
         if timeout is not None and (
             isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or timeout <= 0

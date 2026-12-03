@@ -91,6 +91,8 @@ Any entry may add these optional keys.
 
 Every entry, of any kind, may set optional positive integers: `context_tokens` (the context budget, default 32768), `fold_after` (how many recent turns keep full observations, default 2) and, for HTTP kinds (`openai`, `ollama`, `anthropic`), `rpm` (maximum requests per minute, off by default; a sliding window shared by every tether process on the machine through a lock file in `$TMPDIR`, or `TETHER_RATE_DIR`). The `--context-tokens` / `--fold-after` flags and the Harness arguments override the first two.
 
+An entry may also set `fold_rules`: a list of per-command fold rules (`prefix`, and optionally `keep_live`, `fold_after`, `fold_first`), validated when the file is read. The Harness `fold_rules=` argument overrides it. The rules and their effect are in [control cost and limits](../guides/advanced/control-cost-and-limits.md#fold-rules-per-command).
+
 
 ### Timeout and retry
 
