@@ -41,6 +41,9 @@ Some paths are locked by an older scenario that this table points to. A path who
 | monitor `escalate` | same, `escalate` (AD-67) | nothing more; session `WAITING_INPUT`, result `[MONITOR] <note>` | `integration/test_monitor.py::test_an_escalate_verdict_hands_the_session_back` |
 | monitor reply unusable | not one of the verdicts, or a provider error (AD-67) | treated as `continue` | `integration/test_monitor.py::test_a_malformed_reply_fails_open_to_continue` |
 | skill posture | a skill sets `max_steps`, `context_tokens`, `fold_after`, `params`, `monitor`, `fold_rules` (AD-65) | the skill's budget and settings, unless the caller set them | `integration/test_skill_posture.py`, `integration/test_skill_monitor.py`, `integration/test_swe_skill.py` |
+| fold rule `keep_live` | a `fold_rules` entry with `keep_live: true` matches the command (AD-66) | the latest matching observation is whole while older ones fold by age; the control without the rule folds it | `integration/test_fold_rules.py::test_keep_live_keeps_the_big_read_whole_while_older_reads_fold` |
+| fold rule `fold_after` | a `fold_rules` entry with `fold_after: N` matches the command (AD-66) | the matching observation folds after N turns, while an equally old one without a rule stays whole | `integration/test_fold_rules.py::test_fold_after_folds_the_matched_read_one_turn_after_it_runs` |
+| bad fold rule | an unknown key or a non-boolean flag in `fold_rules` (AD-66) | session `FAILED` (exit 5, worker error) naming `fold_rules`; no model request | `integration/test_fold_rules.py::test_a_bad_fold_rule_fails_the_session_before_any_model_call` |
 
 ## Adding a path
 
