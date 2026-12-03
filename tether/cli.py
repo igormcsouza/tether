@@ -123,7 +123,12 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="Run write sessions without bwrap (command checks only)",
     )
-    p_run.add_argument("--max-steps", type=int, default=15, help="Max reasoning steps")
+    p_run.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help="Max reasoning steps (default: the skill's max_steps, else 15)",
+    )
     p_run.add_argument(
         "--max-tokens",
         type=int,

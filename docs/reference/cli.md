@@ -40,9 +40,9 @@ tether run "your goal here" [flags]
 | `--limit` | Resource limit, repeatable: `cpu=SECONDS`, `mem=MB`, `procs=N`, `fsize=MB`; opt-in, Linux only |
 | `--allow-unsandboxed` | Run write sessions without a kernel jail (bwrap or Landlock; command checks only). Without bwrap, Landlock and this flag, a workspace-write session is refused with exit 1 |
 | `--allow` | Command prefix allowed to run outside the jail (no shell, whole tokens; repeatable). Never in read-only or `--no-network` sessions. See security-and-sandbox section 8 |
-| `--max-steps` | Maximum reasoning steps |
+| `--max-steps` | Maximum reasoning steps (default: the skill's `max_steps`, else 15) |
 | `--max-tokens` | Token budget (prompt + completion); pauses as WAITING_INPUT (exit 2) when reached |
-| `--context-tokens` | Context token budget (default 32768) |
+| `--context-tokens` | Context token budget (default: the skill's `context_tokens`, else 32768) |
 | `--fold-after` | Fold observations older than N turns. Default is automatic: folds only as needed, oldest first, K=2 extended by re-reads up to 8 (#205); passing N switches to the fixed rule. Once the history fills half the context; raise it for long tasks |
 | `--db` | SQLite DB path (default .tether/tether.db) |
 | `--param` | Model request parameter, repeatable (e.g., `--param temperature=0 --param think=false`) |

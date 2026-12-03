@@ -487,7 +487,7 @@ class Harness:
         max_verify_failures: int = 3,
         sandbox: SandboxPolicy | None = None,
         db_path: str | Path | None = None,
-        max_steps: int = 15,
+        max_steps: int | None = None,
         max_tokens: int | None = None,
         max_context_tokens: int | None = None,
         fold_observations_after: int | None = None,
@@ -501,6 +501,8 @@ class Harness:
         setup: str | None = None,
         allow_unsandboxed: bool = False,
     ) -> None:
+        if max_steps is not None and max_steps < 1:
+            raise ValueError(f"--max-steps must be a positive integer (got {max_steps}).")
         if max_tokens is not None and max_tokens <= 0:
             raise ValueError(f"--max-tokens must be a positive integer (got {max_tokens}).")
         if fold_observations_after is not None and fold_observations_after < 1:
@@ -514,37 +516,15 @@ class Harness:
         self.sandbox = self.sandbox.with_allow_file()
         if allow_unsandboxed:  # never mutate the caller's policy object
             self.sandbox = dataclasses.replace(self.sandbox, allow_unsandboxed=True)
-        self.max_steps = max_steps
         self.worktree = worktree
         self.worktree_from = worktree_from
         self.setup = setup
         self.max_tokens = max_tokens
         self.max_verify_failures = max_verify_failures
-        declared: dict[str, Any] = {}
-        try:
-            declared = load_declared().get(self.model.split("/")[0], {})
-        except ValueError:
-            declared = {}
-        self.max_context_tokens: int = int(
-            max_context_tokens or declared.get("context_tokens") or DEFAULT_CONTEXT_TOKENS
-        )
-        # No explicit K (flag, providers.yaml or MCP): fold only as far as the window needs (#205).
-        explicit_fold = (
-            fold_observations_after
-            if fold_observations_after is not None
-            else declared.get("fold_after")
-        )
-        self.auto_fold = explicit_fold is None
-        self.fold_observations_after: int = int(explicit_fold) if explicit_fold is not None else 2
-        if self.fold_observations_after < 1:
-            raise ValueError(
-                f"--fold-after must be a positive integer (got {self.fold_observations_after})."
-            )
         self._provider = provider
         self.skill_loader = SkillLoader(search_dirs=skill_search_dirs)
         self._worker_spawner = worker_spawner
         self.output_schema = output_schema
-        self.params = dict(params or {})
 
         self._custom_tools: dict[str, ToolSpec] = {}
         self._enabled_tool_names: list[str] = []
@@ -568,6 +548,38 @@ class Harness:
             for vcmd in self._skill.verify:
                 if vcmd not in self._verify_commands:
                     self._verify_commands.append(vcmd)
+
+        # Precedence for the run's posture (#172): explicit argument > skill > providers.yaml >
+        # default. The skill and providers.yaml entry are resolved after self.model is final.
+        skill_obj = self._skill
+        declared: dict[str, Any] = {}
+        try:
+            declared = load_declared().get(self.model.split("/")[0], {})
+        except ValueError:
+            declared = {}
+        skill_steps = skill_obj.max_steps if skill_obj else None
+        skill_ctx = skill_obj.context_tokens if skill_obj else None
+        skill_fold = skill_obj.fold_after if skill_obj else None
+        self.max_steps = max_steps if max_steps is not None else (skill_steps or 15)
+        ctx = max_context_tokens or skill_ctx or declared.get("context_tokens")
+        self.max_context_tokens: int = int(ctx or DEFAULT_CONTEXT_TOKENS)
+        # No explicit K (flag, skill, providers.yaml or MCP): fold only as far as the window
+        # needs (#205).
+        explicit_fold = fold_observations_after
+        if explicit_fold is None:
+            explicit_fold = skill_fold
+        if explicit_fold is None:
+            explicit_fold = declared.get("fold_after")
+        self.auto_fold = explicit_fold is None
+        self.fold_observations_after: int = int(explicit_fold) if explicit_fold is not None else 2
+        if self.fold_observations_after < 1:
+            raise ValueError(
+                f"--fold-after must be a positive integer (got {self.fold_observations_after})."
+            )
+        self.params: dict[str, Any] = {
+            **(skill_obj.params if skill_obj else {}),
+            **(params or {}),
+        }
 
         if verify is not None:
             raw_verify = [verify] if isinstance(verify, str) else list(verify)
@@ -820,6 +832,10 @@ class Harness:
             sbox_dict["output_schema"] = self.output_schema
         if self.params:
             sbox_dict["params"] = self.params
+        # Stored so a headless worker, which is built with defaults, runs the same window (#172).
+        sbox_dict["context_tokens"] = self.max_context_tokens
+        if not self.auto_fold:
+            sbox_dict["fold_after"] = self.fold_observations_after
         session_id: str | None = None
         if self.worktree:
             session_id = f"ses_{uuid.uuid4().hex[:8]}"
@@ -876,6 +892,8 @@ class Harness:
         cfg = dict(rec.sandbox_config)
         output_schema = cfg.pop("output_schema", None)
         params = cfg.pop("params", None)
+        context_tokens = cfg.pop("context_tokens", None)
+        fold_after = cfg.pop("fold_after", None)
         cfg.pop("workspace_root", None)
         return cls(
             model=model or rec.model,
@@ -886,6 +904,8 @@ class Harness:
             max_steps=rec.max_steps if max_steps is None else max_steps,
             output_schema=output_schema,
             params=params,
+            max_context_tokens=context_tokens,
+            fold_observations_after=fold_after,
             worktree=worktree,
             worktree_from=worktree_from,
             setup=setup,
@@ -1328,6 +1348,11 @@ class Harness:
             return failed
 
         output_schema = rec.sandbox_config.get("output_schema") or None
+        # The window the session was created with (#172) wins over this harness's own settings.
+        context_tokens = int(rec.sandbox_config.get("context_tokens") or self.max_context_tokens)
+        stored_fold = rec.sandbox_config.get("fold_after")
+        fold_after = int(stored_fold) if stored_fold is not None else self.fold_observations_after
+        auto_fold = stored_fold is None and self.auto_fold
 
         # The bash tool reports an [APPROVAL NEEDED] request here; the loop pauses on it (#59).
         approvals: list[ApprovalNeeded] = []
@@ -1342,7 +1367,7 @@ class Harness:
         try:
             provider = self._provider or resolve_provider(
                 rec.model,
-                num_ctx=self.max_context_tokens,
+                num_ctx=context_tokens,
                 params=rec.sandbox_config.get("params") or None,
             )
             asked_model = getattr(provider, "model_name", None)
@@ -1361,9 +1386,9 @@ class Harness:
             assert failed is not None
             return failed
         assembler = ContextAssembler(
-            fold_after_turns=self.fold_observations_after,
-            auto_fold=self.auto_fold,
-            max_context_tokens=self.max_context_tokens,
+            fold_after_turns=fold_after,
+            auto_fold=auto_fold,
+            max_context_tokens=context_tokens,
             structured=bool(getattr(provider, "structured_history", False)),
             mem_enabled="mem" in mux.tool_names,
             workspace_root=str(sandbox.workspace_root),
@@ -1590,7 +1615,7 @@ class Harness:
                     warned_overflow = True
                     print(
                         f"tether: warning: context is ~{assembler.overflow} tokens over "
-                        f"--context-tokens {self.max_context_tokens} (goal, system prompt and "
+                        f"--context-tokens {context_tokens} (goal, system prompt and "
                         "the latest step alone do not fit); raise the budget.",
                         file=sys.stderr,
                     )

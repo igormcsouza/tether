@@ -205,6 +205,10 @@ tether/
   tools: [web, mem]
   verify:
     - pytest -q
+  max_steps: 15         # optional; explicit caller value > skill > providers.yaml > default
+  context_tokens: 32768 # optional; same precedence (#172)
+  fold_after: 2         # optional; same precedence; omit for the automatic fold
+  params: {temperature: 0.2} # optional; merged with the caller's params, caller keys win
   ---
   ```
 - If `skills/<name>/tools.py` exists, any `@tool`-decorated functions inside it are loaded with the skill and registered into the session's multiplexer when their name is also listed in the skill's `tools:` (otherwise: `unknown command`). A skill's own custom tools are opt-in like any other, so they must be listed in `tools:`; loading a skill whose `tools.py` defines an unlisted `@tool` emits a `UserWarning` (0 prompt tokens).
