@@ -231,7 +231,7 @@ class TetherMCP:
                 verify=a.get("verify"),
                 sandbox=sandbox,
                 db_path=self.db_path,
-                max_steps=int(a.get("max_steps") or 15),
+                max_steps=None if a.get("max_steps") is None else int(a["max_steps"]),
                 max_tokens=a.get("max_tokens"),
                 output_schema=a.get("output_schema"),
                 params=a.get("params"),

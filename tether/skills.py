@@ -24,6 +24,20 @@ class Skill:
     verify: list[str] = field(default_factory=list)
     path: Path | None = None
     custom_tools: list[ToolSpec] = field(default_factory=list)
+    # The run's posture (#172): a caller's explicit value wins, then these, then providers.yaml.
+    max_steps: int | None = None
+    context_tokens: int | None = None
+    fold_after: int | None = None
+    params: dict[str, Any] = field(default_factory=dict)
+
+
+def _positive_int(meta: dict[str, Any], key: str, name: str) -> int | None:
+    raw = meta.get(key)
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError(f"skill '{name}': {key} must be a positive integer (got {raw!r})")
+    return raw
 
 
 def parse_skill_markdown(
@@ -61,6 +75,10 @@ def parse_skill_markdown(
         else []
     )
 
+    raw_params = meta.get("params")
+    if raw_params is not None and not isinstance(raw_params, dict):
+        raise ValueError(f"skill '{name}': params must be a mapping")
+
     custom_tools: list[ToolSpec] = []
     if source_path and source_path.name == "SKILL.md":
         tools_py = source_path.parent / "tools.py"
@@ -84,6 +102,10 @@ def parse_skill_markdown(
         verify=verify_list,
         path=source_path,
         custom_tools=custom_tools,
+        max_steps=_positive_int(meta, "max_steps", name),
+        context_tokens=_positive_int(meta, "context_tokens", name),
+        fold_after=_positive_int(meta, "fold_after", name),
+        params=dict(raw_params or {}),
     )
 
 

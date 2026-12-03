@@ -34,6 +34,30 @@ You are a quantitative financial analyst.
 2. Pin verified metrics with `mem pin` before synthesizing your report.
 ```
 
+### The run's posture
+
+A skill can also set how the run is sized. These four optional keys are read from the frontmatter:
+
+| Key | Meaning | Default when absent |
+|-----|---------|---------------------|
+| `max_steps` | Step budget of the session | 15 |
+| `context_tokens` | Context token budget | 32768 (or the `providers.yaml` entry) |
+| `fold_after` | Fold observations older than N turns | automatic folding (#205) |
+| `params` | Mapping of request-body parameters for the model | none |
+
+Precedence, highest first: a value you pass explicitly (`--max-steps`, `--context-tokens`, `--fold-after`, `--param`, or the `Harness(...)` and MCP arguments) > the skill's frontmatter > the model's entry in `providers.yaml` > the default. `params` merge key by key, and your keys win. A value that is not a positive integer (or a `params` that is not a mapping) fails when the skill loads.
+
+```yaml
+---
+name: reviewer
+tools: [bash, edit]
+max_steps: 30
+context_tokens: 16384
+params:
+  temperature: 0.2
+---
+```
+
 ### Companion `tools.py`
 
 Any `@tool`-decorated function in `skills/<name>/tools.py` is loaded with the skill, and is registered into the session's multiplexer **only if its name is also listed in the skill's `tools:`** (see [below](#tools-py-and-the-tools-list)):
