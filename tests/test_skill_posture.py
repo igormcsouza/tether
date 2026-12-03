@@ -1,4 +1,5 @@
-"""A skill's frontmatter sets the run's posture (#172): step budget, window, fold and params.
+"""A skill's frontmatter sets the run's posture (#172): step budget, window, fold, params, and
+the monitor model and fold rules (#412, #385).
 
 Precedence: explicit caller value > skill > providers.yaml entry > default. A headless worker
 (built with defaults) runs the window the session was created with.
@@ -8,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +62,41 @@ def test_parse_reads_the_four_keys() -> None:
 def test_parse_defaults_when_the_keys_are_absent() -> None:
     sk = parse_skill_markdown("---\nname: role\n---\nbody", "role")
     assert (sk.max_steps, sk.context_tokens, sk.fold_after, sk.params) == (None, None, None, {})
+    assert (sk.monitor, sk.fold_rules) == (None, [])
+
+
+def test_parse_reads_monitor_and_fold_rules() -> None:
+    sk = parse_skill_markdown(
+        "---\nmonitor: ' ollama/qwen3.5:9b '\n"
+        "fold_rules:\n  - prefix: web fetch\n    keep_live: true\n"
+        "  - prefix: pytest\n    fold_after: 1\n---\nbody",
+        "role",
+    )
+    assert sk.monitor == "ollama/qwen3.5:9b"
+    assert sk.fold_rules == [
+        {"prefix": "web fetch", "keep_live": True},
+        {"prefix": "pytest", "fold_after": 1},
+    ]
+
+
+@pytest.mark.parametrize("bad", ["''", "'   '", "5", "[ollama/m]", "true"])
+def test_parse_rejects_a_monitor_that_is_not_a_model_id(bad: str) -> None:
+    with pytest.raises(ValueError, match="skill 'role': monitor must be a model id string"):
+        parse_skill_markdown(f"---\nmonitor: {bad}\n---\nbody", "role")
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        ("fold_rules: web fetch", "skill 'role': fold_rules must be a list of mappings"),
+        ("fold_rules:\n  - keep_live: true", "skill 'role': fold_rules[1] needs a non-empty"),
+        ("fold_rules:\n  - prefix: pytest\n    keeplive: true", "skill 'role': fold_rules[1] has"),
+        ("fold_rules:\n  - prefix: bash pytest", "skill 'role': fold_rules[1] prefix"),
+    ],
+)
+def test_parse_rejects_bad_fold_rules_naming_the_skill(body: str, message: str) -> None:
+    with pytest.raises(ValueError, match=re.escape(message)):
+        parse_skill_markdown(f"---\n{body}\n---\nbody", "role")
 
 
 @pytest.mark.parametrize("key", ["max_steps", "context_tokens", "fold_after"])
@@ -226,3 +263,74 @@ def test_mcp_run_passes_no_max_steps_when_absent(
     with pytest.raises(Boom):
         asyncio.run(impl.call("tether_run", {"goal": "g", "wait": False}))
     assert seen[0]["max_steps"] is None
+
+
+# --- monitor and fold rules (#412, #385) ------------------------------------------------------
+def test_monitor_precedence_explicit_skill_none(tmp_path: Path) -> None:
+    search = _skill(tmp_path, "monitor: ollama/judge")
+    db = tmp_path / "t.db"
+    assert Harness(db_path=db).monitor is None
+    assert Harness(db_path=db, skill="role", skill_search_dirs=search).monitor == "ollama/judge"
+    explicit = Harness(db_path=db, skill="role", skill_search_dirs=search, monitor="ollama/other")
+    assert explicit.monitor == "ollama/other"
+
+
+def test_fold_rules_precedence_explicit_skill_providers_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    declared = "  fold_rules:\n    - prefix: pytest\n      fold_after: 4\n"
+    _providers(monkeypatch, tmp_path, ENTRY + declared)
+    search = _skill(tmp_path, "fold_rules:\n  - prefix: web fetch\n    keep_live: true")
+    db = tmp_path / "t.db"
+    skill_rule = [{"prefix": "web fetch", "keep_live": True}]
+    declared_rule = [{"prefix": "pytest", "fold_after": 4}]
+
+    assert Harness(model="decl/m", db_path=db).fold_rules == declared_rule
+    h = Harness(model="decl/m", db_path=db, skill="role", skill_search_dirs=search)
+    assert h.fold_rules == skill_rule
+    explicit = [{"prefix": "cat", "fold_first": True}]
+    h = Harness(
+        model="decl/m",
+        db_path=db,
+        skill="role",
+        skill_search_dirs=search,
+        fold_rules=explicit,
+    )
+    assert h.fold_rules == explicit
+    # an explicit empty list is a caller's choice: it beats the skill's rules
+    h = Harness(model="decl/m", db_path=db, skill="role", skill_search_dirs=search, fold_rules=[])
+    assert h.fold_rules == []
+
+
+def test_fold_rules_refused_when_explicit_value_is_invalid(tmp_path: Path) -> None:
+    db = tmp_path / "t.db"
+    with pytest.raises(ValueError, match="fold_rules\\[1\\]"):
+        Harness(db_path=db, fold_rules=[{"keep_live": True}])
+
+
+async def test_skill_monitor_and_fold_rules_are_stored_with_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _providers(monkeypatch, tmp_path, "")
+    search = _skill(
+        tmp_path,
+        "monitor: ollama/judge\nfold_rules:\n  - prefix: web fetch\n    keep_live: true",
+    )
+    db = tmp_path / "t.db"
+    rec = Harness(
+        db_path=db, skill="role", skill_search_dirs=search, provider=FakeScriptedProvider([DONE])
+    ).create_session("goal")
+    assert rec.sandbox_config["monitor"] == "ollama/judge"
+    assert rec.sandbox_config["fold_rules"] == [{"prefix": "web fetch", "keep_live": True}]
+
+    # a headless worker built with defaults keeps the session's monitor and rules
+    seen: list[dict[str, Any]] = []
+
+    class _Rules(ContextAssembler):
+        def __init__(self, **kw: Any) -> None:
+            seen.append(kw)
+            super().__init__(**kw)
+
+    monkeypatch.setattr("tether.harness.ContextAssembler", _Rules)
+    await Harness(db_path=db, provider=FakeScriptedProvider([DONE])).execute_session(rec.id)
+    assert seen[0]["fold_rules"][0].prefix == "web fetch"

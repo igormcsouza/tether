@@ -211,6 +211,8 @@ tether/
   max_steps: 15         # optional; explicit caller value > skill > providers.yaml > default
   context_tokens: 32768 # optional; same precedence (#172)
   fold_after: 2         # optional; same precedence; omit for the automatic fold
+  monitor: ollama/qwen3.5:9b # optional (#412); explicit > skill > off
+  fold_rules: [{prefix: pytest, fold_first: true}] # optional (#385); explicit > skill > providers.yaml
   params: {temperature: 0.2} # optional; merged with the caller's params, caller keys win
   ---
   ```
