@@ -143,6 +143,7 @@ tether/
 ├── progress.py          # Live progress on stderr for a foreground `run` (dots, `--verbose`)
 ├── worktree.py          # Git worktrees for `tether run --worktree` (create, setup, commit; only harness code runs git)
 ├── skills.py            # Skill loader: Markdown + YAML frontmatter + optional sibling `tools.py` (its tools must be listed in `tools:`)
+├── builtin_skills/      # Built-in skills (`swe`), searched last so a user's skill of the same name wins
 ├── providers/
 │   ├── base.py          # Abstract async ModelProvider protocol (`generate(messages, tools)`)
 │   ├── ollama.py        # Native Ollama `/api/chat` httpx adapter (`num_ctx`, `keep_alive`)
@@ -197,7 +198,7 @@ tether/
   - Downstream stages receive a compact ~50-token digest of upstream stages plus automatic `agent query` / `agent read` access to upstream `chunks_fts` deliverables.
 
 #### C. Skills System (`skills.py`)
-- Discovers skills in `./skills/` and `~/.tether/skills/`.
+- Discovers skills in `./skills/` and `~/.tether/skills/`, then the built-in `tether/builtin_skills/` last (so a user's skill of the same name wins).
 - Supports either `skills/<name>.md` or `skills/<name>/SKILL.md` with YAML frontmatter:
   ```yaml
   ---
