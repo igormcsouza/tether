@@ -73,6 +73,14 @@ Measured on the baseline and v0.2.10 full runs (#173): 13 of 34 exercises never 
 4. **Pick rows before you look**, never by one failure. `--tasks paired` is a fixed 10-exercise set that flips or scores partially (about 40 min per arm).
 5. The official number stays the full 34 x 2 run, once per release.
 
+## Release matrix (`matrix.py`)
+
+After a version is cut, `bench/matrix.py` runs three models (`qwen3.5:9b`, Claude Haiku, Nemotron) on Polyglot-Python and the coding ladder, three runs each; `bench/matrix_report.py` prints the mean per model and suite and `--append` adds it to `history.jsonl`. The local model runs one cell at a time, the hosted models run beside it. Rule, scheduling and the table: [Release matrix](https://igormcsouza.github.io/tether/benchmarks/matrix/) (`docs/benchmarks/matrix.md`).
+
+```bash
+python3 bench/matrix.py --version v0.4.0 --tether-bin .venv/bin/tether --out /data/matrix-v0.4.0 --dry-run
+```
+
 ## History (the north-star ledger)
 
 `bench/history.jsonl` is the single source for the tracker's History table (#173). One JSON object per line: `date`, `version`, `model`, `runner`, `tasks`, `trials`, `context`, `runs`, `passed`, `pass_rate`, `mean_score`, failure counts, mean steps/prompt tokens/wall, `note`.
