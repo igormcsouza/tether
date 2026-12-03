@@ -32,7 +32,7 @@ from tether.store import (
     ToolOffender,
 )
 
-__version__ = "0.3.15"
+__version__ = "0.3.16"
 
 __all__ = [
     "ActionCall",
