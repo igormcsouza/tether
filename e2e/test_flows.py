@@ -102,7 +102,6 @@ def test_bugfix_with_bash_and_edit(tmp_path: Path, chaos, model: str) -> None:
     soft(_unittest_passes(t), f"{model} did not make the tests pass: {r.get('status')}")
 
 
-@pytest.mark.skip(reason="the built-in `swe` role (#172) is not on this branch: --skill swe")
 def test_builtin_swe_role_sets_posture(tmp_path: Path, chaos, model: str) -> None:
     t = Tether(tmp_path, chaos, model)
     _write_bugfix(t)
@@ -194,6 +193,7 @@ def test_monitor_flow(tmp_path: Path, chaos, model: str) -> None:
         f"e2e/{model}",
         "--max-steps",
         "8",
+        timeout=900,  # each monitor call is a full model call (~40 s on qwen3.5:9b with thinking)
     )
     _valid_end(t, r, 8)
     rules = {x["rule"] for x in t.turns(r["id"]) if x.get("rule") and "monitor:" in x["rule"]}
@@ -202,7 +202,6 @@ def test_monitor_flow(tmp_path: Path, chaos, model: str) -> None:
     soft(bool(rules), f"{model}: the monitor did not fire")
 
 
-@pytest.mark.skip(reason="fold_rules (per-command-prefix folding, #385) is not on this branch")
 def test_fold_rules_from_providers_yaml(tmp_path: Path, chaos, model: str) -> None:
     t = Tether(tmp_path, chaos, model)
     (t.ws / "big.txt").write_text("line of text\n" * 4000)
