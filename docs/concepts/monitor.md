@@ -37,6 +37,7 @@ Any provider works, including the agent's own model. The monitor is asked at mos
 - **Off by default.** Without `--monitor`, a run makes no monitor call and its prompts are the same as before.
 - **With it on,** one call per detector firing, at most six per session. Its tokens count in the session totals, so `tether stats` and `--max-tokens` see them.
 - **Nothing per normal step.** A step that no detector flags never reaches the monitor.
+- **Bounded wait.** Each call has a 90-second deadline, since a thinking model takes 1 to 60 seconds. A call that misses it counts as `continue`; after two misses the monitor is not asked again in that session, and a warning says so on stderr.
 
 ## What we got
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import time
 from pathlib import Path
 from typing import Any
 
@@ -12,6 +14,7 @@ from tether import ActionCall, Harness, ModelResponse, register_provider, tool
 from tether.monitor import (
     MONITOR_DIGEST_CHARS,
     MONITOR_MAX_CALLS,
+    MONITOR_MAX_TIMEOUTS,
     MONITOR_NOTE_CHARS,
     MONITOR_SYSTEM,
     Verdict,
@@ -210,6 +213,20 @@ async def test_judge_counts_the_monitor_tokens() -> None:
     assert mon.calls[0]["answer_only"] is True
 
 
+async def test_judge_gives_up_at_the_deadline_and_fails_open() -> None:
+    class SlowMonitor:
+        model_name = "mon/slow"
+
+        async def generate(self, messages: Any, tools: Any, answer_only: bool = False) -> Any:
+            await asyncio.sleep(10)
+            raise AssertionError("the deadline should have cut this call")
+
+    started = time.monotonic()
+    verdict = await judge(SlowMonitor(), "d", timeout=0.05)
+    assert verdict == Verdict("continue", timed_out=True)
+    assert time.monotonic() - started < 1
+
+
 # --- harness: stalls -----------------------------------------------------------------------
 
 
@@ -331,6 +348,43 @@ async def test_monitor_calls_are_capped_per_session(tmp_path: Path) -> None:
     step60 = next(t for t in _tool_turns(harness, session.id) if t.step == 60)
     assert "[NUDGE] 60 lookups and no answer yet." in step60.content
     assert step60.rule == TELL_EXPLORE
+
+
+class StuckMonitor(ScriptedMonitor):
+    """A monitor that never answers in time; every request it gets is recorded first."""
+
+    async def generate(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]],
+        answer_only: bool = False,
+    ) -> ModelResponse:
+        self.calls.append({"messages": messages, "tools": tools, "answer_only": answer_only})
+        await asyncio.sleep(10)
+        raise AssertionError("the monitor deadline should have cut this call")
+
+
+async def test_two_monitor_timeouts_end_the_monitor_for_the_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    real_judge = judge
+
+    async def fast_judge(provider: Any, digest: str) -> Verdict:
+        return await real_judge(provider, digest, timeout=0.05)
+
+    monkeypatch.setattr("tether.harness.judge", fast_judge)
+    # explore nudges fire at quiet runs 12, 20 and 28: the third firing is past two timeouts
+    mon = StuckMonitor()
+    session, harness = await _run(
+        tmp_path, [f"bash cat f{i}" for i in range(30)], monitor=mon, max_steps=40
+    )
+    assert len(mon.calls) == MONITOR_MAX_TIMEOUTS
+    step28 = next(t for t in _tool_turns(harness, session.id) if t.step == 28)
+    assert "[NUDGE] 28 lookups and no answer yet." in step28.content
+    assert step28.rule == TELL_EXPLORE
+    err = capsys.readouterr().err
+    assert err.count("timed out twice") == 1
+    assert "tether: warning: monitor mon/fake timed out twice" in err
 
 
 async def test_monitor_tokens_join_the_session_totals(tmp_path: Path) -> None:
