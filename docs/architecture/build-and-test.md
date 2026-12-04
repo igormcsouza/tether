@@ -11,6 +11,7 @@ uv sync                                                          # environment
 uv run ruff check . && uv run ruff format --check .              # lint and format (also formats Python in docs)
 uv run mypy tether/                                              # types
 uv run pytest --cov=tether --cov-report=term-missing --cov-fail-under=100
+uv run pytest integration -q                                     # scripted model, no network
 TETHER_E2E=1 uv run pytest e2e                                   # local only
 ```
 
@@ -20,10 +21,12 @@ Docs have their own check: `uv run mkdocs build --strict` must pass, because a r
 
 | Level | What it proves | Needs a model? | Runs in CI? |
 |---|---|---|---|
-| **Unit tests**, 100% coverage | Each function does what it says, including the odd branches | no | yes |
-| **Golden traces** (`tests/golden/`) | The exact messages the model sees at every step did not change | no (scripted replies) | yes |
-| **End-to-end scenarios** (`e2e/`) | The real CLI, real processes and real Ollama behind a fault-injecting proxy behave | scripted ones no; some use one | no (local) |
-| **Benchmarks** (`bench/`) | A change moved the number tether is judged by | yes | no |
+| **Unit tests** (`tests/`), 100% coverage, with golden traces (`tests/golden/`) | Each function does what it says, and the exact messages the model sees at every step did not change | no (fakes, scripted replies) | yes |
+| **Integration tests** (`integration/`) | The real CLI, real processes and real SQLite follow each deterministic path, with the proxy playing the model | no (scripted replies) | yes |
+| **End-to-end scenarios** (`e2e/`) | The harness stays sound when a real model is inconsistent, behind the fault-injecting proxy | yes (`qwen3.5:9b`) | no (local) |
+| **Benchmarks** (`bench/`) | A release moved the number tether is judged by | yes | no |
+
+The rulebook for each layer is [`tests/README.md`](https://github.com/igormcsouza/tether/blob/main/tests/README.md).
 
 ### Golden traces: change what the model sees on purpose
 
@@ -35,9 +38,13 @@ UPDATE_GOLDEN=1 uv run pytest tests/test_golden.py     # accept an intended chan
 
 Add a trace for every behaviour that must not regress. A fix without one is a fix that can quietly come undone.
 
-### End-to-end: make the situation happen
+### Integration: make the situation happen, in CI
 
-`e2e/` starts the real `tether` in a throwaway workspace. A small proxy sits between tether and Ollama and can answer `429`, trickle a never-ending body, stall, or reply with a fixed tool call so no model is needed. Scenarios assert on what tether sent and recorded (requests, events, database state, exit codes, files), never on whether a model was clever. Success with a real model is only a warning, never a gate. A new feature or fix ships with a scenario; if a model would have to misbehave to trigger it, script the reply.
+`integration/` starts the real `tether` in a throwaway workspace. A small proxy stands in for the model and can answer `429`, trickle a never-ending body, stall, or reply with a fixed tool call, so no model is needed. Scenarios assert on what tether sent and recorded (requests, events, database state, exit codes, files). A new feature or fix ships with a scenario here; if a model would have to misbehave to trigger it, script the reply. Host-dependent scenarios (bwrap, Landlock, git) skip with the reason when the host lacks them.
+
+### End-to-end: a real model, before merge
+
+`e2e/` holds only the scenarios that call a real model. They assert on what tether sends and records, never on whether a model was clever, and success with a real model is only a warning, never a gate.
 
 **Before merging a PR, run `TETHER_E2E=1 uv run pytest e2e` and put the result in the PR description.** CI cannot run it. Every failure is fixed, or the scenario is fixed, or the PR says why it is acceptable and what follows up. No unexplained red scenario is merged.
 

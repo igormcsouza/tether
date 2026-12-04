@@ -1,4 +1,4 @@
-"""Sandbox conformance table, shared by the text layer (here) and the bwrap layer (e2e).
+"""Sandbox conformance table, shared by the text layer (here) and the bwrap layer (integration).
 
 Add a row as one line. `expect` is one of:
 - "run": validates in both layers and exits 0 under bwrap.

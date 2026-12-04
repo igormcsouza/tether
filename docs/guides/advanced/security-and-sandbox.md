@@ -221,7 +221,7 @@ On `approve`, Tether adds the prefix to `.tether/allow.json`, runs the command o
 
 ## Conformance
 
-The sandbox conformance table lives in `tests/test_sandbox_conformance.py` as `(command, expect)` rows. The same rows are used by two tests: the unit test checks the text layer, and the e2e test in `e2e/test_sandbox_conformance.py` runs them under real bwrap. The e2e layer also needs the local Ollama reachable; the e2e suite skips otherwise.
+The sandbox conformance table lives in `tests/test_sandbox_conformance.py` as `(command, expect)` rows. The same rows are used by two tests: the unit test checks the text layer, and the integration test in `integration/test_sandbox_conformance.py` runs them under real bwrap. The integration test runs in CI and skips when the host has no working bwrap.
 
 To add a command, add one line to `TABLE`. The `expect` value means:
 
@@ -233,10 +233,10 @@ Run both layers from the repo root:
 
 ```bash
 uv run pytest tests/test_sandbox_conformance.py -q
-TETHER_E2E=1 uv run pytest e2e/test_sandbox_conformance.py -q
+uv run pytest integration/test_sandbox_conformance.py -q
 ```
 
-The e2e layer needs `bwrap` with user namespaces. Without them its tests are skipped, and `-rs` shows the reason.
+The integration layer needs `bwrap` with user namespaces. Without them its tests are skipped, and `-rs` shows the reason.
 
 ## Why it works this way
 

@@ -41,5 +41,8 @@ jobs:
       - name: Run Unit & Integration Tests with 100% Coverage Gate
         run: uv run pytest --cov=tether --cov-report=term-missing --cov-fail-under=100
 
+      - name: Run Integration Tests (scripted model)
+        run: uv run pytest integration -q -p no:cacheprovider
+
       - name: Build Documentation (Strict Mode)
         run: uv run mkdocs build --strict

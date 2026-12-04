@@ -1,7 +1,7 @@
 # bench: model-in-the-loop checks (developers only)
 
 Not part of the `tether` package, not run in CI. Use it to onboard a new model or to check a
-release for regressions that deterministic tests cannot see (unit, golden and e2e tests stay the
+release for regressions that deterministic tests cannot see (unit, golden, integration and e2e tests stay the
 gate; see `CONTRIBUTING.md`).
 
 Nine tasks in `tasks/<name>/` (workspace in `ws/`, goal in `goal.txt`, hidden tests in `hidden/`):
