@@ -8,6 +8,8 @@ SWE-bench Verified (bench/swebench/run.py, all its trials, then grade.py), then 
 Polyglot-Python stays selectable with `--suites polyglot`. Every cell is resumable (run.py, grade.py and
 ladder/run.py skip finished cells), so running the same command again resumes.
 Summary: python3 bench/matrix_report.py <out> --version v0.4.0
+SWE-bench runs tether inside the instance images: --tether-bin must be in a venv built on uv's managed
+Python (`uv venv --python 3.12 --managed-python <dir>`), see docs/benchmarks/swebench.md.
 """
 
 import argparse
