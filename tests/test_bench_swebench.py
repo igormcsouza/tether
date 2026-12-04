@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -129,6 +130,7 @@ def test_script_runs_tether_with_wall_steps_model_and_the_goal_from_a_file(mods:
     ) in body
     assert "git -C /testbed diff --cached -- . ':(exclude).tether' >/out/patch.diff" in body
     assert "tether_exit.txt" in body
+    assert body.endswith(f"chown -R {os.getuid()}:{os.getgid()} /out")
 
 
 def test_docker_argv_mounts_env_and_body_for_a_nvidia_cell(mods: dict) -> None:

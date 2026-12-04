@@ -48,6 +48,7 @@ def script(tether: str, model: str, steps: int, wall: int) -> str:
         f'{run} "$(cat /out/goal.txt)" >/out/stdout.txt 2>/out/stderr.txt </dev/null',
         "echo $? >/out/tether_exit.txt",
         "git -C /testbed add -A && git -C /testbed diff --cached -- . ':(exclude).tether' >/out/patch.diff",
+        f"chown -R {os.getuid()}:{os.getgid()} /out",  # docker runs as root; the host user owns the cell
     ])
 
 
@@ -169,9 +170,13 @@ async def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     a.tether_venv = os.path.abspath(a.tether_venv)
     a.out = os.path.abspath(a.out)
-    a.ollama_host = os.environ.get("OLLAMA_HOST", "http://localhost:11435")
+    a.ollama_host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")  # tether's own default
     if not os.path.isfile(f"{a.tether_venv}/bin/tether"):
         ap.error(f"no tether at {a.tether_venv}/bin/tether (use a venv with tether-sdk)")
+    py = os.path.realpath(f"{a.tether_venv}/bin/python")
+    if not py.startswith(os.path.expanduser("~/.local/share/uv/python/")):
+        ap.error(f"{a.tether_venv} runs {py}, which the image does not have: build it with "
+                 "`uv venv --python 3.12 --managed-python <dir>`")
     if not os.path.exists(os.path.expanduser("~/.tether/providers.yaml")):
         ap.error("~/.tether/providers.yaml is mounted into the cells and must exist")
     models = a.models.split(",")
