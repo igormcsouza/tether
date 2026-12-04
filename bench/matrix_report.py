@@ -172,15 +172,18 @@ def main(argv=None):
     ap.add_argument("--append", action="store_true", help="add one row per (model, suite) to bench/history.jsonl")
     ap.add_argument("--write-docs", action="store_true", help="regenerate the table in docs/benchmarks/matrix.md")
     a = ap.parse_args(argv)
+    if a.out:  # summarize (and append) first, so --append --write-docs puts the new rows in the docs
+        if not a.version:
+            ap.error("need --version with <out>")
+        out = os.path.abspath(a.out)
+        summaries = {(alias, suite): summarize(runs_of(out, suite, alias), suite) for suite in SIZE for alias in MODELS}
+        print_table(summaries)
+        if a.append:
+            append(a.version, summaries)
+    elif not a.write_docs:
+        ap.error("need <out> and --version (or --write-docs)")
     if a.write_docs:
         return write_docs(a.version or "next release")
-    if not a.out or not a.version:
-        ap.error("need <out> and --version (or --write-docs)")
-    out = os.path.abspath(a.out)
-    summaries = {(alias, suite): summarize(runs_of(out, suite, alias), suite) for suite in SIZE for alias in MODELS}
-    print_table(summaries)
-    if a.append:
-        append(a.version, summaries)
     return 0
 
 

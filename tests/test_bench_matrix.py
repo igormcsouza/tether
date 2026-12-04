@@ -198,3 +198,22 @@ def test_write_docs_fills_the_table_between_the_markers(
     text = doc.read_text()
     assert "| v0.4.0 | pending | pending | pending | pending | pending | pending |" in text
     assert text.startswith("intro\n") and text.endswith("\n" + rep.END + "\noutro\n")
+
+
+def test_append_and_write_docs_in_one_call_puts_the_new_rows_in_the_docs(
+    mx: tuple[ModuleType, ModuleType], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, rep = mx
+    hist, doc = tmp_path / "history.jsonl", tmp_path / "matrix.md"
+    hist.write_text("")
+    doc.write_text(f"{rep.START}\nold\n{rep.END}\n")
+    monkeypatch.setattr(rep, "HISTORY", str(hist))
+    monkeypatch.setattr(rep, "DOC", str(doc))
+    out = tmp_path / "m"
+    _write(
+        out / "polyglot" / "qwen" / "results.jsonl",
+        _poly_rows(0, 10) + _poly_rows(1, 12) + _poly_rows(2, 14),
+    )
+    assert rep.main([str(out), "--version", "v0.4.0", "--append", "--write-docs"]) == 0
+    assert hist.read_text().strip()
+    assert "| v0.4.0 | 12.0" in doc.read_text()
