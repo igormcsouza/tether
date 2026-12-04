@@ -88,6 +88,7 @@ def test_plan_runs_qwen_polyglot_then_its_ladder_and_passes_the_provider(
     assert poly[poly.index("--trials") + 1] == "3"
     ladder = dict(queues["nemotron"])["ladder-nemotron-r2"]
     assert ladder[ladder.index("--provider") + 1] == "nvidia"
+    assert ladder[0] == "/bin/python"  # the venv of --tether-bin: the ladder imports tether
     assert ladder[ladder.index("--models") + 1] == "nvidia/nemotron-3-ultra-550b-a55b"
     assert ladder[ladder.index("--out") + 1] == "/o/ladder/nemotron/r2"
     assert "qwen3.5:9b=32768" in dict(queues["qwen"])["ladder-qwen-r1"]
