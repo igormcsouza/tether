@@ -48,16 +48,16 @@ TETHER_E2E=1 uv run pytest e2e -q
 Model + harness scores, run on the **released** version while development continues on the next one (prefer overnight; never block a PR on them).
 
 - One command runs it all: `python3 bench/matrix.py --version vX.Y.Z --tether-bin <release venv>/bin/tether --out <dir>` (`--dry-run` prints the plan), then `python3 bench/matrix_report.py <dir> --version vX.Y.Z --append --write-docs`. See [Release matrix](../docs/benchmarks/matrix.md).
-- Suites: Polyglot-Python (34 exercises, `bench/run.py --tasks polyglot --poly-verify --seeded`) and the coding ladder (`bench/ladder/run.py --single`).
+- Suites: SWE-bench Verified (a 50-instance subset, bash only, `bench/swebench/run.py` then `grade.py`, graded by the official harness), and the coding ladder (`bench/ladder/run.py --single`). Polyglot-Python (34 exercises, `bench/run.py --tasks polyglot --poly-verify --seeded`) stays selectable with `--suites polyglot`.
 - Models: `ollama/qwen3.5:9b` (the north-star model, weakest), Claude Haiku (`claude-softmedium/haiku`, see `~/.tether/providers.yaml`) and Nemotron (`nvidia/nvidia/nemotron-3-ultra-550b-a55b`).
-- **3 runs per model and suite; report the mean** (and min-max). A single run's noise is about ±2 of 34.
+- **3 runs per model and suite; report the mean** (and min-max). A single Polyglot run's noise is about ±2 of 34; a single SWE-bench run on 50 instances is about ±7 points.
 - Parallelism: qwen3.5:9b is the slowest and owns the local GPU, so its 3 runs go **one after another**; while they run, the hosted models run beside them: **3 Haiku runs at once**, and **as many Nemotron runs as the rate limit allows** (NVIDIA free tier 40 requests/min; `rpm:` in `providers.yaml` is shared across processes, so more parallel runs only queue).
 - `matrix_report.py --append` adds one row per (model, suite) to `bench/history.jsonl` (mean, min, max over the runs, tokens, wall) and `--write-docs` regenerates the per-version table.
-- Floors: qwen3.5:9b single run ≥ 21/34 (AGENTS.md North Star); a stronger model never below qwen. A drop beyond the noise is a regression to explain before the next release.
+- Floors: qwen3.5:9b single Polyglot run ≥ 21/34 (AGENTS.md North Star); a stronger model never below qwen. A drop beyond the noise is a regression to explain before the next release.
 
 ## Checkpoints (read this file at each one)
 
 1. **Planning a card:** list the unit tests, the integration scenario(s) for each new path or flow, and whether a real-model e2e scenario is worth adding. A feature without an integration scenario is not done.
 2. **Before opening a PR:** unit (100%), integration and lint pass locally; new deterministic paths are in `docs/architecture/deterministic-paths.md`.
 3. **Before merging:** CI green (unit + integration); `TETHER_E2E=1 uv run pytest e2e` run locally, result in the PR body, every failure fixed or explained.
-4. **After cutting a release:** start the benchmark matrix on the release (3 runs × 3 models × Polyglot + ladder), keep working on the next version, and add the means to the table when it finishes.
+4. **After cutting a release:** start the benchmark matrix on the release (3 runs × 3 models × SWE-bench + ladder), keep working on the next version, and add the means to the table when it finishes.

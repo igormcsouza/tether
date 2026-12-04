@@ -145,6 +145,7 @@ nav:
           - Results, local models: benchmarks/ladder/results.md
           - Results, Claude Haiku: benchmarks/ladder/claude-haiku.md
           - Everyday work ladder: benchmarks/ladder/general.md
+      - SWE-bench Verified: benchmarks/swebench.md
       - Release matrix: benchmarks/matrix.md
   - Reference:
       - reference/index.md
