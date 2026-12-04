@@ -42,7 +42,8 @@ def plan(models, suites, out, tether_bin, runs):
         if "ladder" in suites:
             for k in range(1, runs + 1):
                 cells.append((f"ladder-{alias}-r{k}", [
-                    sys.executable, f"{HERE}/ladder/run.py", "--single", "--models", m["name"], "--provider", m["provider"],
+                    # the ladder imports tether (tether.schema): the release venv's python has it
+                    os.path.join(os.path.dirname(tether_bin), "python"), f"{HERE}/ladder/run.py", "--single", "--models", m["name"], "--provider", m["provider"],
                     "--ctx", f"{m['name']}={CTX}", "--tether-bin", tether_bin, "--out", f"{out}/ladder/{alias}/r{k}"]))
         queues[alias] = cells
     return queues
