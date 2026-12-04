@@ -94,6 +94,86 @@ def test_plan_runs_qwen_polyglot_then_its_ladder_and_passes_the_provider(
     assert "qwen3.5:9b=32768" in dict(queues["qwen"])["ladder-qwen-r1"]
 
 
+def test_default_suites_are_swebench_then_the_ladder(mx: tuple[ModuleType, ModuleType]) -> None:
+    matrix, _ = mx
+    assert matrix.DEFAULT_SUITES == "swebench,ladder"
+    assert "polyglot" in matrix.SUITES  # saturated, but still selectable with --suites
+
+
+def test_plan_runs_swebench_then_grades_it_before_the_ladder(
+    mx: tuple[ModuleType, ModuleType],
+) -> None:
+    matrix, _ = mx
+    queues = matrix.plan(["qwen", "nemotron"], ["swebench", "ladder"], "/o", "/venv/bin/tether", 3)
+    assert [label for label, _ in queues["qwen"]] == [
+        "swebench-qwen",
+        "swebench-grade-qwen",
+        "ladder-qwen-r1",
+        "ladder-qwen-r2",
+        "ladder-qwen-r3",
+    ]
+    run = dict(queues["nemotron"])["swebench-nemotron"]
+    assert run[1].endswith("bench/swebench/run.py")
+    assert run[run.index("--models") + 1] == "nvidia/nvidia/nemotron-3-ultra-550b-a55b"
+    assert run[run.index("--trials") + 1] == "3"
+    assert (
+        run[run.index("--tether-venv") + 1] == "/venv"
+    )  # the venv of --tether-bin, mounted by run.py
+    assert run[run.index("--out") + 1] == "/o/swebench/nemotron"
+    assert run[run.index("--par") + 1] == matrix.PAR
+    grade = dict(queues["nemotron"])["swebench-grade-nemotron"]
+    assert grade[1].endswith("bench/swebench/grade.py") and grade[-1] == "/o/swebench/nemotron"
+
+
+def test_report_means_swebench_resolved_per_trial_and_refuses_ungraded(
+    mx: tuple[ModuleType, ModuleType], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys
+) -> None:
+    _, rep = mx
+    ref = tmp_path / "reference.json"
+    ref.write_text(
+        json.dumps(
+            {
+                "name": "Claude 4.5 Haiku (high)",
+                "agent": "mini-SWE-agent",
+                "verified_resolved": 333,
+                "verified_total": 500,
+                "subset_resolved": 34,
+                "subset_total": 50,
+            }
+        )
+    )
+    monkeypatch.setattr(rep, "REFERENCE", str(ref))
+    rows = [
+        {
+            "model": "m",
+            "trial": t,
+            "instance": f"i{k}",
+            "pass": k < t * 10,
+            "steps": 5,
+            "prompt_tokens": 100,
+            "wall_s": 9.0,
+        }
+        for t in (1, 2, 3)
+        for k in range(50)
+    ]
+    _write(tmp_path / "swebench" / "haiku" / "results.jsonl", rows)
+    s = rep.summarize(rep.runs_of(str(tmp_path), "swebench", "haiku"), "swebench")
+    assert s["per_run"] == [10, 20, 30] and s["passed_mean"] == 20.0
+    assert (
+        (s["passed_min"], s["passed_max"]) == (10, 30)
+        and s["short"] == []
+        and s["score_mean"] is None
+    )
+    rep.print_table({("haiku", "swebench"): s})
+    out = capsys.readouterr().out
+    assert "| haiku | swebench | 3 | 10, 20, 30 | 20.0/50 | 10-30 |" in out
+    assert "reference: Claude 4.5 Haiku (high) with mini-SWE-agent (Verified 333/500): 34/50" in out
+    ungraded = [{k: v for k, v in r.items() if k != "pass"} for r in rows]
+    _write(tmp_path / "swebench" / "haiku" / "results.jsonl", ungraded)
+    with pytest.raises(SystemExit, match="not graded yet"):
+        rep.runs_of(str(tmp_path), "swebench", "haiku")
+
+
 def test_report_means_over_three_runs_and_dedupes_a_rerun(
     mx: tuple[ModuleType, ModuleType], tmp_path: Path
 ) -> None:
@@ -196,7 +276,7 @@ def test_write_docs_fills_the_table_between_the_markers(
     monkeypatch.setattr(rep, "HISTORY", str(tmp_path / "none.jsonl"))
     assert rep.main(["--write-docs", "--version", "v0.4.0"]) == 0
     text = doc.read_text()
-    assert "| v0.4.0 | pending | pending | pending | pending | pending | pending |" in text
+    assert "| v0.4.0 | " + " | ".join(["pending"] * 9) + " |" in text
     assert text.startswith("intro\n") and text.endswith("\n" + rep.END + "\noutro\n")
 
 
@@ -216,4 +296,4 @@ def test_append_and_write_docs_in_one_call_puts_the_new_rows_in_the_docs(
     )
     assert rep.main([str(out), "--version", "v0.4.0", "--append", "--write-docs"]) == 0
     assert hist.read_text().strip()
-    assert "| v0.4.0 | 12.0" in doc.read_text()
+    assert "12.0/34 (10-14)" in doc.read_text()

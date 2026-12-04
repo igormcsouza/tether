@@ -59,6 +59,7 @@
 - [Coding Ladder results, local models](https://igormcsouza.github.io/tether/benchmarks/ladder/results/): where qwen3.5:9b, qwen3.5:4b and qwen2.5-coder:7b stop, tether against a bare tool loop, and what to expect.
 - [Coding Ladder results, Claude Haiku](https://igormcsouza.github.io/tether/benchmarks/ladder/claude-haiku/): how far Claude Haiku climbs with and without tether, next to qwen3.5:9b, and what limits each.
 - [Everyday work ladder](https://igormcsouza.github.io/tether/benchmarks/ladder/general/): the non-coding kinds (content, Q&A over documents, critique, extraction to JSON) and how Claude Haiku does on them through tether.
+- [SWE-bench Verified](https://igormcsouza.github.io/tether/benchmarks/swebench/): the 50-instance subset, bash only, scored like the official board, with the published reference numbers.
 - [Release matrix](https://igormcsouza.github.io/tether/benchmarks/matrix/): the mean over three runs of Polyglot-Python and the coding ladder, for qwen3.5:9b, Claude Haiku and Nemotron, per release.
 
 ## Reference

@@ -3,8 +3,9 @@
   python3 bench/matrix_report.py <out> --version v0.4.0 [--append]
   python3 bench/matrix_report.py --write-docs [--version v0.4.0]
 
-Reads <out>/polyglot/<alias>/results.jsonl (run N is trial N-1) and <out>/ladder/<alias>/r<N>/results.jsonl
-(the first attempt of the tether harness). A run's count is how many of its 34 exercises or 24 tasks passed.
+Reads <out>/swebench/<alias>/results.jsonl (graded by grade.py; run N is trial N), <out>/polyglot/<alias>/results.jsonl
+(run N is trial N-1) and <out>/ladder/<alias>/r<N>/results.jsonl (the first attempt of the tether harness). A run's
+count is how many of its 50 SWE-bench instances, 34 exercises or 24 tasks passed.
 --append adds one row per (model, suite) to bench/history.jsonl; it refuses a short run and a version already
 recorded. --write-docs regenerates the table between the markers in docs/benchmarks/matrix.md.
 """
@@ -23,10 +24,13 @@ sys.path.insert(0, HERE)
 import report  # noqa: E402  (bench/report.py: splits failures into outcomes)
 from matrix import CTX, MODELS  # noqa: E402
 
-SIZE = {"polyglot": 34, "ladder": 24}  # Polyglot-Python exercises, coding-ladder tasks (bench/README.md)
+SIZE = {"swebench": 50, "polyglot": 34, "ladder": 24}  # SWE-bench subset, Polyglot-Python exercises, coding-ladder tasks
 HISTORY = os.path.join(HERE, "history.jsonl")
+REFERENCE = os.path.join(HERE, "swebench", "reference.json")  # bench/swebench/reference.py: mini-SWE-agent + Haiku
 DOC = os.path.join(os.path.dirname(HERE), "docs", "benchmarks", "matrix.md")
 START, END = "<!-- matrix:start -->", "<!-- matrix:end -->"
+NOTE_OF = {"swebench": "SWE-bench Verified subset, bash only, graded by swebench 5.0.2",
+           "polyglot": "--poly-verify --seeded", "ladder": "ladder --single, first attempt"}
 
 
 def read_rows(path):
@@ -42,7 +46,16 @@ def dedupe(rows, key):
 
 
 def runs_of(out, suite, alias):
-    """{run number: records}. Polyglot: one file, trial N-1 is run N. Ladder: one r<N> directory per run."""
+    """{run number: records}. SWE-bench: one file, trial N is run N. Polyglot: trial N-1 is run N. Ladder: one r<N> dir per run."""
+    if suite == "swebench":
+        path = os.path.join(out, "swebench", alias, "results.jsonl")
+        rows = dedupe(read_rows(path), lambda r: (r["trial"], r["instance"]))
+        if any("pass" not in r for r in rows):
+            raise SystemExit(f"{path}: not graded yet, run bench/swebench/grade.py on it first")
+        runs = {}
+        for r in rows:
+            runs.setdefault(r["trial"], []).append(r)
+        return runs
     if suite == "polyglot":
         rows = dedupe(read_rows(os.path.join(out, "polyglot", alias, "results.jsonl")), lambda r: (r["trial"], r["task"]))
         runs = {}
@@ -73,10 +86,11 @@ def summarize(runs, suite):
         return None
     rows = [r for k in sorted(runs) for r in runs[k]]
     per_run = [sum(1 for r in runs[k] if r["pass"]) for k in sorted(runs)]
+    # SWE-bench rows have no score: the pass is the score
     s = {
         "runs": len(runs), "per_run": per_run, "cells": len(rows), "passed_total": sum(per_run),
         "passed_mean": avg(per_run, 2), "passed_min": min(per_run), "passed_max": max(per_run),
-        "score_mean": avg([r["score"] for r in rows], 3), "steps_mean": avg([r.get("steps") for r in rows]),
+        "score_mean": avg([r["score"] for r in rows if "score" in r], 3), "steps_mean": avg([r.get("steps") for r in rows]),
         "prompt_mean": avg([r.get("prompt_tokens") for r in rows], 0), "wall_mean": avg([r.get("wall_s") for r in rows], 0),
         "short": [k for k in sorted(runs) if len(runs[k]) != SIZE[suite]],
     }
@@ -93,11 +107,17 @@ def print_table(summaries):
         if s is None:
             print(f"| {alias} | {suite} | 0 | - | - | - | - | - | - |")
             continue
+        score = "-" if s["score_mean"] is None else s["score_mean"]
         print(f"| {alias} | {suite} | {s['runs']} | {', '.join(map(str, s['per_run']))} | "
-              f"{s['passed_mean']:.1f}/{SIZE[suite]} | {s['passed_min']}-{s['passed_max']} | {s['score_mean']} | "
+              f"{s['passed_mean']:.1f}/{SIZE[suite]} | {s['passed_min']}-{s['passed_max']} | {score} | "
               f"{s['prompt_mean']} | {s['wall_mean']} |")
         if s["short"]:
             print(f"note: {alias} {suite}: runs {s['short']} have fewer than {SIZE[suite]} records", file=sys.stderr)
+    if os.path.exists(REFERENCE):
+        with open(REFERENCE) as f:
+            ref = json.load(f)
+        print(f"reference: {ref['name']} with {ref['agent']} (Verified {ref['verified_resolved']}/{ref['verified_total']}): "
+              f"{ref['subset_resolved']}/{ref['subset_total']} on the SWE-bench subset")
 
 
 def history_row(version, alias, suite, s):
@@ -107,7 +127,7 @@ def history_row(version, alias, suite, s):
         "passed": s["passed_total"], "pass_rate": round(s["passed_total"] / s["cells"], 3), "mean_score": s["score_mean"],
         "mean_steps": s["steps_mean"], "mean_prompt_tokens": s["prompt_mean"], "mean_wall_s": s["wall_mean"],
         "note": f"release matrix {version}: {s['runs']} runs, mean and min-max of passes per run; "
-                + ("--poly-verify --seeded" if suite == "polyglot" else "ladder --single, first attempt"),
+                + NOTE_OF[suite],
         "suite": suite, "runs_per_model": s["runs"], "passed_mean": s["passed_mean"],
         "passed_min": s["passed_min"], "passed_max": s["passed_max"],
     }

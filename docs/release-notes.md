@@ -1,5 +1,15 @@
 # Release Notes
 
+## Unreleased
+
+### Added
+
+- SWE-bench Verified in the release matrix (`bench/swebench/`): a 50-instance subset, bash only, one container per (model, instance, trial), graded by the official harness (swebench 5.0.2, run with `uv`, not a tether dependency). The published Haiku mini-SWE-agent run (66.6% on all 500, 34 of our 50) is the reference. See [SWE-bench Verified](benchmarks/swebench.md).
+
+### Changed
+
+- The release matrix runs SWE-bench Verified and the coding ladder by default. Polyglot-Python, saturated for Haiku and Nemotron, stays selectable with `--suites polyglot`.
+
 ## v0.4.0 (2026-12-04)
 
 ### Added

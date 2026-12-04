@@ -8,6 +8,7 @@ Tether makes one promise: **a small model with tether finishes more real work th
 |---|---|---|---|
 | **Polyglot-Python** | How many real coding exercises does a small model finish? | 34 exercises, 2 runs each | [Polyglot-Python](polyglot.md) |
 | **Coding Ladder** | How far up a ladder of tasks does a model climb, and what stops it? | 24 tasks (6 tiers x 4 kinds), plus 15 everyday tasks | [The Coding Ladder](ladder/index.md) |
+| **SWE-bench Verified** | How often does a model fix a real GitHub issue in a real repository, with bash only? | 50 instances (a subset), 3 runs | [SWE-bench Verified](swebench.md) |
 
 ## The short version
 
