@@ -296,4 +296,4 @@ def test_append_and_write_docs_in_one_call_puts_the_new_rows_in_the_docs(
     )
     assert rep.main([str(out), "--version", "v0.4.0", "--append", "--write-docs"]) == 0
     assert hist.read_text().strip()
-    assert "| v0.4.0 | 12.0" in doc.read_text()
+    assert "12.0/34 (10-14)" in doc.read_text()
