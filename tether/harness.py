@@ -37,7 +37,13 @@ from tether.context import (
 )
 from tether.decorator import ToolSpec, build_tool_spec
 from tether.gates import precheck as gates_precheck
-from tether.monitor import MONITOR_MAX_CALLS, Verdict, build_digest, judge
+from tether.monitor import (
+    MONITOR_MAX_CALLS,
+    MONITOR_MAX_TIMEOUTS,
+    Verdict,
+    build_digest,
+    judge,
+)
 from tether.multiplexer import Multiplexer, normalize_cmd, split_cli
 from tether.pipeline import Pipeline, load_pipeline, parse_pipeline_yaml, render_stage_goal
 from tether.providers import ModelProvider, resolve_provider
@@ -1467,11 +1473,13 @@ class Harness:
         monitor_model = rec.sandbox_config.get("monitor") or self.monitor
         monitor_prov: ModelProvider | None = self._monitor_provider
         monitor_calls = 0
+        monitor_timeouts = 0
 
         async def ask_monitor(fact: str) -> Verdict | None:
             """The verdict on one detector firing, or None when there is no monitor or its
-            MONITOR_MAX_CALLS are spent. A monitor that cannot be built says `continue`."""
-            nonlocal monitor_calls, monitor_prov
+            MONITOR_MAX_CALLS are spent. A monitor that cannot be built says `continue`; after
+            MONITOR_MAX_TIMEOUTS missed deadlines it is not asked again this session."""
+            nonlocal monitor_calls, monitor_prov, monitor_timeouts
             if not monitor_model or monitor_calls >= MONITOR_MAX_CALLS:
                 return None
             monitor_calls += 1
@@ -1500,6 +1508,15 @@ class Harness:
                 add_prompt_tokens=verdict.prompt_tokens,
                 add_completion_tokens=verdict.completion_tokens,
             )
+            if verdict.timed_out:
+                monitor_timeouts += 1
+                if monitor_timeouts == MONITOR_MAX_TIMEOUTS:
+                    monitor_calls = MONITOR_MAX_CALLS
+                    print(
+                        f"tether: warning: monitor {monitor_model} timed out twice; "
+                        "detector notes stay as they are",
+                        file=sys.stderr,
+                    )
             return verdict
 
         def monitor_handback(step: int, note: str) -> SessionRecord:
