@@ -1,11 +1,10 @@
 # Release Notes
 
-## Unreleased
+## v0.4.0 (2026-12-04)
 
 ### Added
 
 - Release matrix (`bench/matrix.py`, `bench/matrix_report.py`): each cut version is measured with `qwen3.5:9b`, Claude Haiku and Nemotron on Polyglot-Python and the coding ladder, three runs each, reported as the mean with the range. See [Release matrix](benchmarks/matrix.md).
-
 - A skill's frontmatter can set the run's posture: `max_steps`, `context_tokens`, `fold_after` and `params` (#172). An explicit caller value (flag, `Harness(...)` argument or MCP argument) still wins, then the skill, then the model's `providers.yaml` entry, then the default. `tether run` without `--max-steps` uses the skill's step budget (AD-65).
 - Fold rules per command prefix (#385, opt-in): `fold_rules` in a providers.yaml entry or `Harness(fold_rules=...)` lets a command's output stay whole (`keep_live`), fold after its own number of turns (`fold_after`) or fold first in auto mode (`fold_first`). The window budget still folds any of them under pressure. With no rules nothing changes (AD-66).
 - A skill's frontmatter can also set `monitor` (the model id of the opt-in monitor) and `fold_rules` (per command prefix fold rules), with the same precedence: a caller's explicit value wins, then the skill (AD-65, #412, #385).
