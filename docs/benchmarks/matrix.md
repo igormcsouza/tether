@@ -43,7 +43,7 @@ Each cell is the mean number of passes over the three runs, with the lowest and 
 <!-- matrix:start -->
 | version | qwen3.5:9b swebench | haiku swebench | nemotron swebench | qwen3.5:9b polyglot | haiku polyglot | nemotron polyglot | qwen3.5:9b ladder | haiku ladder | nemotron ladder |
 |---|---|---|---|---|---|---|---|---|---|
-| v0.4.0 | pending | pending | pending | pending | pending | pending | pending | pending | pending |
+| v0.4.0 | pending | pending | pending | 23.3/34 (21-25) | 34.0/34 (34-34) | 34.0/34 (34-34) | 16.3/24 (15-17) | 21.0/24 (21-21) | 17.7/24 (16-19) |
 <!-- matrix:end -->
 
 The table is regenerated from `bench/history.jsonl` by `python3 bench/matrix_report.py --write-docs`, so it never needs editing by hand.
