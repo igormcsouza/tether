@@ -3,9 +3,10 @@
   python3 bench/matrix.py --version v0.4.0 --tether-bin .venv/bin/tether --out /data/matrix-v0.4.0 [--dry-run]
 
 Three queues run at once. The local model owns the GPU, so its cells run one at a time; the hosted
-models run beside it (Polyglot `--par` per provider group, as bench/run.py). Inside a queue the cells
-run in order: the Polyglot call (all its runs, `--trials N`), then one ladder call per run. Every cell is
-resumable (run.py and ladder/run.py skip finished cells), so running the same command again resumes.
+models run beside it (`--par` per provider group, as bench/run.py). Inside a queue the cells run in order:
+SWE-bench Verified (bench/swebench/run.py, all its trials, then grade.py), then one ladder call per run.
+Polyglot-Python stays selectable with `--suites polyglot`. Every cell is resumable (run.py, grade.py and
+ladder/run.py skip finished cells), so running the same command again resumes.
 Summary: python3 bench/matrix_report.py <out> --version v0.4.0
 """
 
@@ -24,7 +25,8 @@ MODELS = {  # provider prefix + name = tether model id; group = bench/run.py gro
     "nemotron": {"label": "nemotron", "id": "nvidia/nvidia/nemotron-3-ultra-550b-a55b", "provider": "nvidia",
                  "name": "nvidia/nemotron-3-ultra-550b-a55b", "group": "nvidia"},
 }
-SUITES = ("polyglot", "ladder")
+SUITES = ("swebench", "polyglot", "ladder")
+DEFAULT_SUITES = "swebench,ladder"  # polyglot is saturated for Haiku and Nemotron (PO, 2026-12-04)
 CTX = 32768  # tether's default window, used for the ladder too (the ladder's own default is 8192)
 PAR = "ollama=1,claude=3,nvidia=6"  # bench/run.py --par: the GPU one at a time, hosted groups beside it
 
@@ -34,6 +36,14 @@ def plan(models, suites, out, tether_bin, runs):
     queues = {}
     for alias in models:
         m, cells = MODELS[alias], []
+        if "swebench" in suites:
+            # the tether venv is the parent of bin/: run.py mounts it into each container
+            cells.append((f"swebench-{alias}", [
+                sys.executable, f"{HERE}/swebench/run.py", "--models", m["id"], "--trials", str(runs),
+                "--tether-venv", os.path.dirname(os.path.dirname(tether_bin)), "--out", f"{out}/swebench/{alias}",
+                "--par", PAR]))
+            cells.append((f"swebench-grade-{alias}", [
+                sys.executable, f"{HERE}/swebench/grade.py", f"{out}/swebench/{alias}"]))
         if "polyglot" in suites:
             cells.append((f"polyglot-{alias}", [
                 sys.executable, f"{HERE}/run.py", "--runners", "tether", "--models", m["id"], "--tasks", "polyglot",
@@ -66,12 +76,12 @@ async def run_all(queues, logs, log):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description="Release matrix: 3 models x Polyglot-Python and the coding ladder x N runs.")
+    ap = argparse.ArgumentParser(description="Release matrix: 3 models x SWE-bench Verified and the coding ladder x N runs.")
     ap.add_argument("--version", required=True, help="the cut release, e.g. v0.4.0 (written to the log)")
     ap.add_argument("--tether-bin", required=True, help="the tether build under test: a venv's bin/tether or a path")
     ap.add_argument("--out", required=True)
     ap.add_argument("--models", default=",".join(MODELS), help=f"any of {','.join(MODELS)}")
-    ap.add_argument("--suites", default=",".join(SUITES), help=f"any of {','.join(SUITES)}")
+    ap.add_argument("--suites", default=DEFAULT_SUITES, help=f"any of {','.join(SUITES)}")
     ap.add_argument("--runs", type=int, default=3)
     ap.add_argument("--dry-run", action="store_true", help="print the plan and start nothing")
     a = ap.parse_args(argv)
