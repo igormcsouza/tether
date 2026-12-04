@@ -135,7 +135,7 @@ async def run_cell(sem: dict, pulls: dict, args: argparse.Namespace, goal: str, 
         tether_text = _read(os.path.join(cell_dir, "tether_exit.txt")).strip()
         tether_rc = int(tether_text) if tether_text.isdigit() else None
         stdout, stderr = _read(os.path.join(cell_dir, "stdout.txt")), _read(os.path.join(cell_dir, "stderr.txt"))
-        status = run_status(tether_rc, stderr, killed)
+        status = run_status(tether_rc, stderr + stdout, killed)  # a provider failure is in the JSON on stdout
         exit_code = tether_rc if tether_rc is not None else rc
         return _record(model, instance, trial, args.out, cell_dir, exit_code, rc, wall, status, session_fields(stdout))
 
@@ -170,7 +170,7 @@ async def main(argv: list[str] | None = None) -> int:
     a = ap.parse_args(argv)
     a.tether_venv = os.path.abspath(a.tether_venv)
     a.out = os.path.abspath(a.out)
-    a.ollama_host = os.environ.get("OLLAMA_HOST", "http://localhost:11434")  # tether's own default
+    a.ollama_host = "http://localhost:11435"  # the bench's tether-ollama container, as bench/run.py and the ladder
     if not os.path.isfile(f"{a.tether_venv}/bin/tether"):
         ap.error(f"no tether at {a.tether_venv}/bin/tether (use a venv with tether-sdk)")
     py = os.path.realpath(f"{a.tether_venv}/bin/python")
