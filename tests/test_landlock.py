@@ -161,6 +161,57 @@ def test_exec_failure_exits_127(tmp_path: Path) -> None:
     assert done.returncode == 127 and "exec" in done.stderr
 
 
+@needs_landlock
+def test_jailed_bash_runs_when_the_stdlib_is_outside_the_jail(tmp_path: Path) -> None:
+    # #424: after restrict, a bare name was looked up in PATH and CPython read warnings.py
+    # from the interpreter's stdlib, which the jail hides under /home (uv-managed Python).
+    system = ("/usr", "/lib", "/lib64", "/bin", "/etc")
+    base = sys.base_prefix
+    if any(base == root or base.startswith(root + "/") for root in system):
+        pytest.skip("the interpreter's stdlib is under a granted root: the bug cannot show")
+    ro = [arg for root in system if os.path.exists(root) for arg in ("--ro", root)]
+    # uv's 3.12 has not loaded `warnings` when main runs; 3.14 has. Drop it so the child reaches
+    # the lookup the way 3.12 does. `exec` (not runpy) so no import loads it again first.
+    code = (
+        "import sys\n"
+        "sys.modules.pop('warnings', None)\n"
+        "sys.argv = sys.argv[1:]\n"
+        "exec(compile(open(sys.argv[0]).read(), sys.argv[0], 'exec'), {'__name__': '__main__'})\n"
+    )
+    done = subprocess.run(
+        [
+            sys.executable,
+            "-I",
+            "-S",
+            "-c",
+            code,
+            landlock.__file__,
+            *ro,
+            "--",
+            "bash",
+            "-c",
+            "echo ok",
+        ],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0 and done.stdout == "ok\n", done.stderr
+
+
+def _fake_program(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An executable `fakeprog` in its own directory, and PATH set to that directory only."""
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    prog = bindir / "fakeprog"
+    prog.write_text("#!/bin/sh\n")
+    prog.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bindir))
+    return prog
+
+
 def test_usage_errors_exit_2_before_any_kernel_call(capsys: pytest.CaptureFixture[str]) -> None:
     for argv in ([], ["--"], ["--ro", "/"], ["--ro", "--", "true"], ["--bogus", "--", "true"]):
         assert landlock.main(argv) == 2
@@ -392,16 +443,60 @@ def test_main_exits_126_on_open_failure_and_127_on_exec_failure(
     assert landlock.main(["--rw", str(tmp_path), "--", "true"]) == 126
     assert "Permission denied" in capsys.readouterr().err
 
-    monkeypatch.setattr(landlock.os, "execvp", lambda *a: (_ for _ in ()).throw(OSError(2, "nope")))
-    assert landlock.main(["--", "true"]) == 127
+    monkeypatch.setattr(landlock.os, "execv", lambda *a: (_ for _ in ()).throw(OSError(2, "nope")))
+    assert landlock.main(["--", str(tmp_path / "prog")]) == 127
 
 
-def test_main_execs_the_program_after_restricting(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_main_execs_the_program_after_restricting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     _fake_kernel(monkeypatch)
-    ran: list[list[str]] = []
-    monkeypatch.setattr(landlock.os, "execvp", lambda prog, argv: ran.append(argv))
-    assert landlock.main(["--dev", "--", "true", "-x"]) == 0
-    assert ran == [["true", "-x"]]
+    prog = _fake_program(tmp_path, monkeypatch)
+    ran: list[tuple[str, list[str]]] = []
+    monkeypatch.setattr(landlock.os, "execv", lambda path, argv: ran.append((path, argv)))
+    assert landlock.main(["--dev", "--", "fakeprog", "-x"]) == 0
+    assert ran == [(str(prog), ["fakeprog", "-x"])]
+
+
+def test_main_resolves_a_bare_name_before_restricting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # #424: the PATH lookup needs the interpreter's files, which the jail may hide: it runs first
+    prog = _fake_program(tmp_path, monkeypatch)
+    calls: list[object] = []
+    monkeypatch.setattr(landlock, "restrict", lambda ro, rw, dev: calls.append("restrict"))
+    monkeypatch.setattr(landlock.os, "execv", lambda path, argv: calls.append((path, argv)))
+    assert landlock.main(["--", "fakeprog", "-x"]) == 0
+    assert calls == ["restrict", (str(prog), ["fakeprog", "-x"])]
+
+
+def test_main_exits_127_for_a_name_not_on_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _fake_program(tmp_path, monkeypatch)
+    calls: list[str] = []
+    monkeypatch.setattr(landlock, "restrict", lambda *a: calls.append("restrict"))
+    monkeypatch.setattr(landlock.os, "execv", lambda *a: calls.append("exec"))
+    assert landlock.main(["--", "no-such-prog"]) == 127
+    assert calls == []  # nothing to run: no jail is built and nothing is exec'd
+    assert (
+        "tether.landlock: exec no-such-prog: No such file or directory" in capsys.readouterr().err
+    )
+
+
+def test_resolve_skips_directories_and_files_that_are_not_executable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first, second = tmp_path / "a", tmp_path / "b"
+    (first / "tool").mkdir(parents=True)  # a directory named like the program
+    second.mkdir()
+    (first / "tool2").write_text("")  # present but not executable
+    (second / "tool2").write_text("")
+    (second / "tool2").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{first}{os.pathsep}{second}")
+    assert landlock._resolve("tool") is None
+    assert landlock._resolve("tool2") == str(second / "tool2")
+    assert landlock._resolve("/usr/bin/env") == "/usr/bin/env"  # a path is kept as typed
 
 
 async def _bash_with_output(

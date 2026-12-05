@@ -39,8 +39,7 @@ def test_landlock_refused_tmp_write_gets_the_hint_and_tmpdir_works(
     assert p.returncode == 0, p.stderr
     sid = json.loads(p.stdout.strip().splitlines()[-1])["id"]
     refused, works = tether.tool_outputs(sid)[:2]
-    if "tether.landlock: exec bash" in refused:  # #424: host Landlock refuses the jailed exec
-        pytest.skip(f"host Landlock refuses exec (#424): {refused.strip()[:120]}")
+    assert "exec bash" not in refused, refused
     assert refused.count(HINT) == 1, refused
     assert works.splitlines()[0] == "hi", works
     assert HINT not in works
