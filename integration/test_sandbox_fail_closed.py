@@ -72,7 +72,6 @@ def test_without_bwrap_landlock_jails_the_session(tether: Tether, chaos, tmp_pat
     assert p.returncode == 0 and NOTICE not in p.stderr, p.stderr
     sid = json.loads(p.stdout.strip().splitlines()[-1])["id"]
     out = tether.tool_outputs(sid)[0]
-    if "tether.landlock: exec bash" in out:  # #424: host Landlock refuses the jailed exec
-        pytest.skip(f"host Landlock refuses exec (#424): {out.strip()[:120]}")
+    assert "exec bash" not in out, out
     assert (tether.ws / "made.txt").exists()
     assert "sandbox: landlock" in tether.cli("status", sid, env=env).stdout

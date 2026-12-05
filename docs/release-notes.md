@@ -10,6 +10,10 @@
 
 - The release matrix runs SWE-bench Verified and the coding ladder by default. Polyglot-Python, saturated for Haiku and Nemotron, stays selectable with `--suites polyglot`.
 
+### Fixed
+
+- `bash` under the Landlock jail failed with "exec bash: Permission denied" when Python was installed under the home directory (for example uv-managed); the program is now found before the jail is built (#424).
+
 ## v0.4.0 (2026-12-04)
 
 ### Added

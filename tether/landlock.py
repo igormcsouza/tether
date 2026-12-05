@@ -149,6 +149,17 @@ def restrict(ro: Sequence[str], rw: Sequence[str], dev: bool) -> None:
 _USAGE = "usage: python -m tether.landlock [--ro P]... [--rw P]... [--dev] -- prog args..."
 
 
+def _resolve(name: str) -> str | None:
+    """The file `execvp` would run for `name` (a name with a `/` is kept), or None if none is."""
+    if "/" in name:
+        return name
+    for directory in os.get_exec_path():
+        candidate = os.path.join(directory, name)
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
 def main(argv: Sequence[str]) -> int:
     args = list(argv)
     if "--" not in args or not args[args.index("--") + 1 :]:
@@ -172,17 +183,22 @@ def main(argv: Sequence[str]) -> int:
             print(_USAGE, file=sys.stderr)
             return 2
     prog = args[split + 1 :]
+    # #424: the PATH lookup reads the interpreter's stdlib, which the jail may hide: resolve first
+    exe = _resolve(prog[0])
+    if exe is None:
+        print(f"tether.landlock: exec {prog[0]}: {os.strerror(errno.ENOENT)}", file=sys.stderr)
+        return 127
     try:
         restrict(ro, rw, dev)
     except (LandlockError, OSError) as exc:
         print(f"tether.landlock: {exc}", file=sys.stderr)
         return 126
     try:
-        os.execvp(prog[0], prog)
+        os.execv(exe, prog)
     except OSError as exc:
         print(f"tether.landlock: exec {prog[0]}: {exc.strerror}", file=sys.stderr)
         return 127
-    return 0  # reached only when execvp is replaced by a test double
+    return 0  # reached only when execv is replaced by a test double
 
 
 if __name__ == "__main__":  # pragma: no cover
