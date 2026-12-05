@@ -130,6 +130,7 @@ def test_script_runs_tether_with_wall_steps_model_and_the_goal_from_a_file(mods:
     ) in body
     assert "git -C /testbed diff --cached -- . ':(exclude).tether' >/out/patch.diff" in body
     assert "tether_exit.txt" in body
+    assert body.index("source /opt/miniconda3/bin/activate testbed") < body.index("timeout")
     assert body.endswith(f"chown -R {os.getuid()}:{os.getgid()} /out")
 
 

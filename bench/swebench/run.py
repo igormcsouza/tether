@@ -45,6 +45,7 @@ def script(tether: str, model: str, steps: int, wall: int) -> str:
                       "--max-steps", str(steps), "--model", model])
     return "\n".join([
         "cd /testbed",
+        "source /opt/miniconda3/bin/activate testbed",  # the instance's env: the repo's deps and python
         f'{run} "$(cat /out/goal.txt)" >/out/stdout.txt 2>/out/stderr.txt </dev/null',
         "echo $? >/out/tether_exit.txt",
         "git -C /testbed add -A && git -C /testbed diff --cached -- . ':(exclude).tether' >/out/patch.diff",
