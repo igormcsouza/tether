@@ -4,6 +4,29 @@ This document is the authoritative specification for AI coding agents and human 
 
 ---
 
+## Guardrails
+
+These win over any other line in this repo, CLAUDE.md included. If one contradicts them, follow the guardrail and rewrite that line in the same PR.
+
+1. **Merging.** A change reaches `main` only through a PR with a green CI, **or**, when GitHub Actions is not available (billing, outage), a PR comment showing that the same gates passed locally on top of `origin/main`: commit SHA, commands, results (`pre-commit run --all-files`). A repo with no CI uses the comment route. Agents merge once this holds; do not wait for Actions or for the owner. Product approvals a repo asks for (UI screenshots, content or research direction) are not merge permissions and still apply. Never use `--no-verify`, never force push or push straight to `main`.
+2. **Deploying.** Only through GitHub Actions, **or**, when Actions is not available, by hand from `origin/main` with the same steps as the deploy workflow, in the same order. The manual route is pre-authorized: run it without asking. No feature branch, no dirty tree, no improvised command. Stop only for a failed gate, a `cdk diff` change that no merged PR declares, or one on the always-ask list.
+3. **Is Actions really unavailable?** The billing block is a red check with **zero steps**. A failed job that ran steps is a real failure: fix it.
+
+   - Tell them apart: `gh api repos/{owner}/{repo}/actions/runs/<run-id>/jobs -q '.jobs[]|{name,steps:(.steps|length)}'`.
+4. **Always ask first**, declared or not: deleting or replacing anything that holds data or identities (table, bucket, user pool, KMS key, hosted zone), the deploy role or its OIDC trust, DNS records, a new service with a fixed monthly cost. Also secret or parameter writes and data deletion.
+
+## Project docs
+
+These drive every decision. Read the one that covers your change, follow it, and update it in the same PR.
+
+- `README.md`: setup, run, operate.
+- `docs/ARCHITECTURE.md`: before changing code or infrastructure.
+- `docs/STYLEGUIDE.md`: before changing anything a user sees.
+
+## Monthly audit (security and cost)
+
+When you start work here, run `gh issue list --label monthly-audit --state all --limit 1 --json number,createdAt,state`. If the last one is over 30 days old, or there is none, finish your task first, then audit: open the report issue (label `monthly-audit`), review code, running cloud resources, cost and attack surface, file one `security` or `cost` issue per finding, close the report with a summary. Read-only: fix nothing, never write a secret's value; in a public repo report security findings privately.
+
 ## 0. Architecture Decisions (read first, binding)
 
 [`docs/architecture/decisions.md`](docs/architecture/decisions.md) is the **single source of truth for tether's architecture**: numbered decisions (`AD-n`), open questions (`OQ-n`) and rejected ideas with their evidence. It overrides anything you infer from code or old notes.
@@ -287,7 +310,7 @@ uv run mypy tether/
 - Integration / E2E / QA: `integration/` scenarios (real CLI + scripted model via the fault-injecting proxy, CI) and `e2e/` scenarios (real model, local only); shared resource: the `tether-ollama` container (port 11435)
 - Branches/commits/PRs: Conventional Commits (`feat(scope): ... (#N)`, `release: vX.Y.Z ...`); PR per task, squash-merged to `main`; docs updated in the same PR (see section 5.4)
 - Delivery: PR per task
-- Hard stops (ask first): force push / history rewrite; merging a PR and cutting a release need the PO's explicit yes each time
+- Hard stops (ask first): force push / history rewrite; cutting a release needs the PO's explicit yes each time
 - Design docs: `AGENTS.md` sections 1-3, `docs/architecture/decisions.md`, `docs/reference/*`
 - Orchestration: **`/gru` runs this repo** (Team Leader + router). Strong model plans, writes the failing acceptance tests first, reviews and decides; tether does the typing as the minion at Tier 0 on the strongest free model (`nvidia/nvidia/nemotron-3-ultra-550b-a55b`, fallback `nvidia/z-ai/glm-5.3`), escalating one tier only on evidence. Tiers, context sizes and sensitive paths: `.claude/gru.json`. tether's own failures while doing a card are logged as friction and filed as issues (with the PO's OK).
 - Improvement loop: **every PR leaves tether a little better**, measured, not asserted: a behaviour change ships with a bench or e2e delta (Polyglot-Python on `ollama/qwen3.5:9b`, `bench/`) in the PR body as a `north star:` line (see North Star: the accepted number is a floor), reported honestly even when it is flat. After a merge, gru re-reads the next planned milestone and the other open bug issues and picks the one that clearly improves tether most (evidence from bench failure breakdowns and `tether stats` friction beats guesses); features and docs wait behind bugs that cost steps or pass rate.
