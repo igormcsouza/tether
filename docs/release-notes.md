@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- `edit write|create|append <path> --content '...'` (or `--text`) wrote the flag itself into the file; the quoted text is now what gets written (#428).
 - `bash` under the Landlock jail failed with "exec bash: Permission denied" when Python was installed under the home directory (for example uv-managed); the program is now found before the jail is built (#424).
 
 ## v0.4.0 (2026-12-04)
