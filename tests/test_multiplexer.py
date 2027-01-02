@@ -325,3 +325,23 @@ async def test_echo_done_alone_is_done(tmp_path: Path) -> None:
         assert (await mux.execute(cmd)).final_result == "Done.", cmd
     for cmd in ('echo "done" > f', "echo done; ls", 'echo "not done"'):
         assert (await mux.execute(cmd)).final_result is None, cmd
+
+
+def test_content_flag_after_the_edit_verb_becomes_stdin() -> None:
+    """#428: `edit write p --content c` must not write the flag text into the file."""
+    from tether.multiplexer import split_heredoc
+
+    cmd = normalize_cmd("edit write a.py --content 'x = 1\\ny = 2'")
+    assert split_heredoc(cmd) == ("edit write a.py", "x = 1\ny = 2")
+    assert split_heredoc(normalize_cmd('edit create "a b.py" --text "z"')) == (
+        'edit write "a b.py"',
+        "z",
+    )
+    assert split_heredoc(normalize_cmd("edit append a.py --content z")) == ("edit append a.py", "z")
+    # left alone: text that only mentions a flag, extra words, or another verb
+    for cmd in (
+        "edit write a.md use --content to set it",
+        "edit write a.py --content 'x' --force",
+        "edit replace a.py --content 'x'",
+    ):
+        assert normalize_cmd(cmd) == cmd

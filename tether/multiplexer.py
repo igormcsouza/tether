@@ -98,10 +98,21 @@ def normalize_cmd(raw_cmd: str) -> str:
 
 _QUOTED = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\""""
 _FLAG_RE = re.compile(rf"--(\w+)\s+({_QUOTED}|\S+)", re.DOTALL)
+_EDIT_CONTENT_RE = re.compile(  # the same flags with the verb typed first (#428)
+    rf"edit\s+(write|create|append)\s+({_QUOTED}|(?!--)\S+)"
+    rf"\s+--(?:content|text)\s+({_QUOTED}|\S+)"
+)
 
 
 def _edit_flags(s: str) -> str:
-    """`edit --file 'p' --content 'c'` (native call as flags) -> `edit write p` + heredoc."""
+    """`edit --file 'p' --content 'c'` (native call as flags) -> `edit write p` + heredoc.
+
+    Also `edit write|create|append p --content 'c'` (`--text`), which would otherwise write the
+    flag itself into the file.
+    """
+    if m := _EDIT_CONTENT_RE.fullmatch(s):
+        verb = "write" if m[1] == "create" else m[1]
+        return f"edit {verb} {m[2]}\n<<'TETHER_EOF'\n{_unquote(m[3])}\nTETHER_EOF"
     if not s.startswith("edit --"):
         return s
     flags = {k: _unquote(v) for k, v in _FLAG_RE.findall(s)}
